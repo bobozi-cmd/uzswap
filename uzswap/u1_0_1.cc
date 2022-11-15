@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <string.h>
 #include "u1.h"
 using namespace std;
 
@@ -10,9 +11,9 @@ using namespace std;
 udata::udata()
 {
     this->va_start = NULL;
-    this->va_size = -1;
+    this->va_size = 0;
     this->ua_start = NULL;
-    this->ua_size = -1;
+    this->ua_size = 0;
     this->state = UDATA_NEW;
 }
 
@@ -49,6 +50,14 @@ int udata::get_state(){return this->state;}
 // ------------------------------ global variables
 vector<udata> udata_list;
 int page_size;
+int max_used_page = 3;   // temp
+
+// ------------------------------ temp func
+void
+random_write(void* va_start, size_t va_size);
+
+int
+check_used_page();
 
 // -------------------------------
 int main()
@@ -58,27 +67,26 @@ int main()
     // init uzswap
     close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
 
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
     {
         size_t va_size = page_size;
         void* va_start = _malloc(1, va_size, NULL);
         if (va_start == NULL)
             exit(EXIT_FAILURE);
         
-        // printf("new memory address is %p\n", va_start);
-        
         udata tmp = udata();
         tmp.set_va(va_start, va_size);
         tmp.set_state(UDATA_NEW);
         udata_list.push_back(tmp);
+
+        random_write(va_start, va_size);
     }
 
-    // for (int i = 0; i < 10; i++)
+    // for(int i = 0; i < 4; i++)
     // {
-    //     printf("%p\n", udata_list[i].get_va_start());
+    //     printf("address=%p, data=%c\n", udata_list[i].get_va_start(), ((char *)udata_list[i].get_va_start())[0]);
     // }
-    
-    // sleep(100);
+
     exit(0);
 }
 
@@ -87,12 +95,48 @@ void* _malloc(size_t nelem, size_t elsize, struct uzswap_data (*compression_func
 {
     void* ptr;
 
-    ptr = calloc(nelem, elsize);
-    if (ptr != NULL)
+    if (check_used_page() < 3)
     {
-        printf("[Stub] calloc %zuB address=%p\n", nelem*elsize, ptr);
-        return ptr;
+        ptr = calloc(nelem, elsize);
+        if (ptr != NULL)
+        {
+            printf("[Stub] calloc %zuB address=%p\n", nelem*elsize, ptr);
+            return ptr;
+        }
     }
+    printf("[Stub] No Memory!\n");
+    if (nelem * elsize > page_size)
+        return NULL;
 
     return NULL;
+}
+
+
+
+// ---------------------------------------
+void
+random_write(void* va_start, size_t va_size)
+{
+    // memset函数按字节对内存块进行初始化，
+    // 所以不能用它将int数组初始化为0和-1之外的其他值（除非该值高字节和低字节相同）。
+    char n;
+    n = 'A' + rand()%10;
+
+    printf("[Stub] set memory %p as %c\n", va_start, n);
+    memset(va_start, n, va_size/sizeof(int) * sizeof(int));
+}
+
+int
+check_used_page()
+{
+    // check number of used page
+    int num_used_page = 0;
+    for(int i=0; i < udata_list.size() ; i++)
+    {
+        if (udata_list[i].get_state() == UDATA_SWAP)
+            continue;
+        num_used_page++;
+    }
+
+    return num_used_page;
 }

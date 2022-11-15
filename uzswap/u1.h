@@ -44,6 +44,8 @@ public:
 
 void* _malloc(size_t nelem, size_t elsize, struct uzswap_data (*compression_func)(long, size_t));
 
+
+
 #endif
 
 
