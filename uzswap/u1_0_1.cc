@@ -69,6 +69,9 @@ select_udata();
 void
 print_udata_list();
 
+void
+test_munmap_region();
+
 // -------------------------------
 int main()
 {
@@ -95,6 +98,8 @@ int main()
 
     print_udata_list();
 
+    // test_munmap_region();
+
     exit(0);
 }
 
@@ -103,13 +108,16 @@ void* _malloc(size_t nelem, size_t elsize, void (*compression_func)(struct udata
 {
     void* ptr = NULL;
     udata* selected_udata;
+    int munmap_ret;
 
     if (check_used_page() < 3)
     {
-        ptr = calloc(nelem, elsize);
+        // ptr = calloc(nelem, elsize);   // memory applied by calloc() cannot be munmap() release
+        ptr = mmap(NULL, nelem*elsize, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (ptr != NULL)
         {
-            printf("[Stub] calloc %zuB address=%p\n", nelem*elsize, ptr);
+            printf("[Stub] mmap %zuB address=%p\n", nelem*elsize, ptr);
             return ptr;
         }
     }
@@ -131,13 +139,16 @@ void* _malloc(size_t nelem, size_t elsize, void (*compression_func)(struct udata
     
     // munmap memory
     printf("[Stub] Release Memory!\n");
-    munmap(selected_udata->get_va_start(), selected_udata->get_va_size());
-
-    // re calloc
-    ptr = calloc(nelem, elsize);
+    munmap_ret = munmap(selected_udata->get_va_start(), selected_udata->get_va_size());
+    if (munmap_ret != 0)
+        handle_error("munmap");
+    
+    // re mmap
+    ptr = mmap(NULL, nelem*elsize, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (ptr == NULL)
     {   // memory allocated failed again
-        fprintf(stderr, "allocated memory failed again\n");
+        fprintf(stderr, "mmap memory failed again\n");
         exit(EXIT_FAILURE);
     }
 
@@ -146,7 +157,6 @@ void* _malloc(size_t nelem, size_t elsize, void (*compression_func)(struct udata
 
     return ptr;
 }
-
 
 
 // ---------------------------------------
@@ -238,8 +248,21 @@ print_udata_list()
     printf("No\tva\t\tva_size\tua\tua_size\tstate\n");
     for(int i = 0; i < udata_list.size(); i++)
     {
-        printf("%d\t%p\t%zu\t%ld\t%zu\t%d\n", i, udata_list[i].get_va_start(), \ 
+        printf("%d\t%p\t%zu\t%ld\t%zu\t%d\n", i, udata_list[i].get_va_start(), \
             udata_list[i].get_va_size(), udata_list[i].get_ua_start(), \
             udata_list[i].get_ua_size(), udata_list[i].get_state());
     }
 }
+
+void
+test_munmap_region()
+{
+    for(int i = 0; i < udata_list.size(); i++)
+    {
+        if (udata_list[i].get_state() == UDATA_SWAP)
+        {
+            printf("%p is %c\n", udata_list[i].get_va_start(), ((char *)udata_list[i].get_va_start())[0]);
+        }
+    }
+}
+
