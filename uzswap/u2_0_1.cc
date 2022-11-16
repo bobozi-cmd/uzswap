@@ -7,7 +7,7 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 
-#include "u1.h"
+#include "u2.h"
 using namespace std;
 
 
@@ -72,6 +72,9 @@ print_udata_list();
 void
 test_munmap_region();
 
+int
+release_memory(void* start, size_t size);
+
 // -------------------------------
 int main()
 {
@@ -98,7 +101,7 @@ int main()
 
     print_udata_list();
 
-    // test_munmap_region();
+    // test_munmap_region();  // use madvise, this test won't cause fault, use munmap, will cause fault.
 
     exit(0);
 }
@@ -139,9 +142,11 @@ void* _malloc(size_t nelem, size_t elsize, void (*compression_func)(struct udata
     
     // munmap memory
     printf("[Stub] Release Memory!\n");
-    munmap_ret = munmap(selected_udata->get_va_start(), selected_udata->get_va_size());
-    if (munmap_ret != 0)
-        handle_error("munmap");
+    // munmap_ret = munmap(selected_udata->get_va_start(), selected_udata->get_va_size());
+    // if (munmap_ret != 0)
+    //     handle_error("munmap");
+    if (release_memory(selected_udata->get_va_start(), selected_udata->get_va_size()) != 0)
+        handle_error("release_memory");
     
     // re mmap
     ptr = mmap(NULL, nelem*elsize, PROT_READ | PROT_WRITE,
@@ -266,3 +271,32 @@ test_munmap_region()
     }
 }
 
+int
+release_memory(void* start, size_t size)
+{   // return 0 if successfully release,  else failed
+    int ret;
+
+#ifdef MADV_REMOVE
+
+    do{
+        ret = madvise(start, size, MADV_REMOVE);
+    } while (ret == -1 && errno == EAGAIN);
+
+    if (ret == 0){
+        return 0;
+    }
+#endif
+
+#ifdef MADV_DONTNEED
+
+    do{
+        ret = madvise(start, size, MADV_DONTNEED);
+    } while (ret == -1 && errno == EAGAIN);
+
+    if (ret == 0){
+        return 0;
+    }
+#endif
+
+    return -1;
+}
