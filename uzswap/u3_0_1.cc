@@ -337,7 +337,7 @@ read_back()
             munmap(ptr, page_size);
             
             // TODO ！删除UZSWAP的内容，重新调整文件位置（麻烦）
-            // 方法1：调整的时候，一起调整udata的数据；方法二，在UZSWAP里面存元数据
+            // 方法1：调整的时候，一起调整udata的数据 O(n*n)；方法二，在UZSWAP里面存元数据 O(n)
 
             // 关闭文件
             close(fd);
