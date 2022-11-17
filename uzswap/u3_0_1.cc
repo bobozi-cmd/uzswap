@@ -323,18 +323,16 @@ read_back()
             // 定位文件位置
             int fd = open(UZSWAP, O_RDWR);
 
-            // TODO mmap()必须以PAGE_SIZE为单位进行映射，不满PAGE_SIZE的会读满PAGE_SIZE，所以如果页面被压缩过，就需要把多读的内容清空
+            // mmap()必须以PAGE_SIZE为单位进行映射，不满PAGE_SIZE的会读满PAGE_SIZE，所以如果页面被压缩过，就需要把多读的内容清空
             // 不能指定把数据读到之前的位置，因为用了madvise以后，这块虚拟地址会被一直占用
             // ptr = mmap(udata_list[i].get_va_start(), udata_list[i].get_va_size(), PROT_READ | PROT_WRITE,
             //             MAP_PRIVATE | MAP_ANONYMOUS, fd, udata_list[i].get_ua_start());
             ptr = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
                         MAP_PRIVATE, fd, udata_list[i].get_ua_start());
-            
-            printf("[Stub] Read back to %p content is %c\n", ptr, ((char *)ptr)[0]);
-
             if (ptr == MAP_FAILED)
                 handle_error("read back mmap");
 
+            // TODO 这里可以改成直接把解压过的数据填充到这里
             void* p = memcpy(udata_list[i].get_va_start(), ptr, udata_list[i].get_ua_size());   // 从ptr读入压缩以后的size的数据，然后再解压。
             munmap(ptr, page_size);
             
