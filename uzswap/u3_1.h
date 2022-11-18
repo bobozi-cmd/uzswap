@@ -35,10 +35,8 @@ public:
     void set_ua(size_t ua_size);
     
     void* get_va_start();
-    long get_ua_start();
     size_t get_va_size();
     size_t get_ua_size();
-    int get_state();
 };
 
 
@@ -55,16 +53,16 @@ int
 release_memory(void* start, size_t size);
 
 void
-read_back_uzswap(void (*compression_func)(struct udata *));
+read_page_back_uzswap(void* page_ptr, void (*decompression_func)(struct udata *));
+
+void
+delete_uzswap(ssize_t offset, ssize_t size);
 
 void
 print_udata_list();
 
 int
 check_use_list();
-
-int
-check_uzswap_list();
 
 #endif
 

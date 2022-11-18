@@ -51,6 +51,9 @@ test_munmap_region();
 int
 check_uzswap_list();
 
+void
+test_read_back_uzswap(void (*decompression_func)(struct udata *));
+
 // -------------------------------
 int main()
 {
@@ -76,14 +79,14 @@ int main()
 
     print_udata_list();
 
-    test_munmap_region();  // use madvise, this test won't cause fault, use munmap, will cause fault.
+    // test_munmap_region();  // use madvise, this test won't cause fault, use munmap, will cause fault.
 
-    read_back_uzswap(NULL);
+    test_read_back_uzswap(NULL);
 
-    test_munmap_region();
+    // test_munmap_region();
 
     print_udata_list();
-
+    
     exit(0);
 }
 
@@ -193,7 +196,7 @@ write_uzswap(struct udata udata)
     long file_loc;
     size_t file_size;
 
-    uzswap_fd = fopen(UZSWAP, "ab");
+    uzswap_fd = fopen(UZSWAP, "a");  //  在 UNIX/Linux 平台中，用文本方式或二进制方式打开文件没有任何区别。
     if (uzswap_fd == NULL)
         handle_error("fopen");
 
@@ -278,46 +281,128 @@ release_memory(void* start, size_t size)
     return -1;
 }
 
+// --------------- test version
+// void
+// read_back_uzswap(void (*compression_func)(struct udata *))
+// {
+//     void *ptr, *p;
+//     size_t offset = 0;
+//     struct udata curdata;
+//     int len = check_uzswap_list();
+
+//     for(int i = 0; i < len; i++)
+//     {
+//         curdata = uzswap_list[i];
+//         // 把文件里面的数据读到内存，并变成匿名页
+//         // 定位文件位置
+//         int fd = open(UZSWAP, O_RDWR);
+
+//         // mmap()必须以PAGE_SIZE为单位进行映射，不满PAGE_SIZE的会读满PAGE_SIZE，所以如果页面被压缩过，就需要把多读的内容清空
+//         // 不能指定把数据读到之前的位置，因为用了madvise以后，这块虚拟地址会被一直占用
+//         ptr = mmap(NULL, page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
+//         if (ptr == MAP_FAILED)
+//             handle_error("read back mmap");
+
+//         // TODO 这里可以改成直接把解压过的数据填充到这里
+//         p = memcpy(curdata.get_va_start(), ptr, curdata.get_ua_size());   // 从ptr读入压缩以后的size的数据，然后再解压。
+//         munmap(ptr, page_size);
+        
+//         // TODO ！删除UZSWAP的内容，重新调整文件位置（麻烦）
+//         // 方法1：调整的时候，一起调整udata的数据 O(n*n)；方法二，在UZSWAP里面存元数据 O(n)
+
+//         // 关闭文件
+//         close(fd);
+
+//         // 修改offset
+//         offset = curdata.get_ua_size();
+
+//         // 修改udata的元数据
+//         curdata.set_ua(0);
+//         uzswap_list.erase(uzswap_list.begin()+i);
+//         use_list.push_back(curdata);
+
+//         printf("[Stub] Read back to %p content is %c\n", p, ((char *)p)[0]);
+//     }
+    
+// }
+
+
 void
-read_back_uzswap(void (*compression_func)(struct udata *))
+read_page_back_uzswap(void* page_ptr, void (*decompression_func)(struct udata *))
 {
+    struct udata target_udata;
     void *ptr, *p;
     size_t offset = 0;
-    struct udata curdata;
-    int len = check_uzswap_list();
+    int i;
 
-    for(int i = 0; i < len; i++)
+    // locate target uzswapped memory
+    for(i = 0; i < check_uzswap_list(); i++)
     {
-        curdata = uzswap_list[i];
-        // 把文件里面的数据读到内存，并变成匿名页
-        // 定位文件位置
-        int fd = open(UZSWAP, O_RDWR);
+        target_udata = uzswap_list[i];
+        if (target_udata.get_va_start() <= page_ptr && target_udata.get_va_start() + target_udata.get_va_size() > page_ptr)
+            break;
+        offset += target_udata.get_ua_size();
+    }
+    if (target_udata.get_va_start() > page_ptr && target_udata.get_va_start() + target_udata.get_va_size() <= page_ptr)
+        handle_error("read page back uzswap");
 
-        // mmap()必须以PAGE_SIZE为单位进行映射，不满PAGE_SIZE的会读满PAGE_SIZE，所以如果页面被压缩过，就需要把多读的内容清空
-        // 不能指定把数据读到之前的位置，因为用了madvise以后，这块虚拟地址会被一直占用
-        ptr = mmap(NULL, page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
+    printf("[Stub] You will read back %p from page %p\n", page_ptr, target_udata.get_va_start());
+
+    int fd = open(UZSWAP, O_RDWR);
+    ptr = mmap(NULL, page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
         if (ptr == MAP_FAILED)
             handle_error("read back mmap");
+    
+    // TODO 这里可以改成直接把解压过的数据填充到这里
+    p = memcpy(target_udata.get_va_start(), ptr, target_udata.get_ua_size());   // 从ptr读入压缩以后的size的数据，然后再解压。
+    munmap(ptr, page_size);
 
-        // TODO 这里可以改成直接把解压过的数据填充到这里
-        p = memcpy(curdata.get_va_start(), ptr, curdata.get_ua_size());   // 从ptr读入压缩以后的size的数据，然后再解压。
-        munmap(ptr, page_size);
-        
-        // TODO ！删除UZSWAP的内容，重新调整文件位置（麻烦）
-        // 方法1：调整的时候，一起调整udata的数据 O(n*n)；方法二，在UZSWAP里面存元数据 O(n)
+    // 关闭文件
+    close(fd);
 
-        // 关闭文件
-        close(fd);
+    // 删除UZSWAP的内容(offset~offset+target_udata.get_ua_size())，重新调整文件位置
+    delete_uzswap(offset, target_udata.get_ua_size());
 
-        // 修改offset
-        offset = curdata.get_ua_size();
+    // 修改udata的元数据
+    target_udata.set_ua(0);
+    uzswap_list.erase(uzswap_list.begin()+i);
+    use_list.push_back(target_udata);
 
-        // 修改udata的元数据
-        curdata.set_ua(0);
-        uzswap_list.erase(uzswap_list.begin()+i);
-        use_list.push_back(curdata);
+    printf("[Stub] Read back to %p content is %c\n", p, ((char *)p)[0]);
 
-        printf("[Stub] Read back to %p content is %c\n", p, ((char *)p)[0]);
+}
+
+void
+test_read_back_uzswap(void (*decompression_func)(struct udata *))
+{
+    read_page_back_uzswap(uzswap_list[0].get_va_start() + 0xf, decompression_func);
+    read_page_back_uzswap(uzswap_list[0].get_va_start() + 0xf, decompression_func);
+}
+
+void
+delete_uzswap(ssize_t offset, ssize_t size)
+{
+    // will use extra memory...
+    FILE *fin, *ftp;
+    char a[1];
+    ssize_t cursor = 0;
+
+    fin = fopen(UZSWAP, "r");
+    ftp = fopen("tmp", "w");
+    if (fin == NULL || ftp == NULL)
+        handle_error("delete uzswap");
+
+    while (fread(a, 1, 1, fin) == 1){
+        // 将不在范围里面的数据存到临时文件中
+        if (offset > cursor || offset + size <= cursor)
+            fwrite(a, 1, 1, ftp);
+        cursor++;
     }
     
+    fclose(fin);
+    fclose(ftp);
+    
+    remove(UZSWAP);
+    rename("tmp", UZSWAP);
 }
+
