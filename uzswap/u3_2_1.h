@@ -60,11 +60,15 @@ public:
 
     void set_page_size(int page_size);
     int get_page_size();
+    
+    std::vector<udata> get_uzswap_list();
+    std::vector<udata> get_use_list();
 
     // mapping's methods
     void write_uzswap(int target);
-    void read_back_uzswap(void* page_ptr, void (*decompression_func)(struct udata *));
+    void read_back_uzswap(void* page_ptr, void (*decompression_func)(udata *));
     int mapping_size();
+    void print_mapping();
     
     // uzswap_list + use_list methods
     void print_lists();
@@ -72,7 +76,7 @@ public:
     int uzswap_list_size();
     int select_udata();
 
-    void* _mmap(size_t size, size_t (*compression_func)(struct udata *));
+    void* _mmap(size_t size, size_t (*compression_func)(udata *));
 
 };
 

@@ -10,6 +10,10 @@
 #include "u3_2_1.h"
 using namespace std;
 
+#ifndef DEBUG
+    #define DEBUG
+#endif
+
 
 // ------------------------ udata
 udata::udata()
@@ -61,16 +65,22 @@ uzswap::set_page_size(int page_size)
 int 
 uzswap::get_page_size(){return this->page_size;}
 
+vector<udata>
+uzswap::get_uzswap_list(){return this->uzswap_list;}
+
+vector<udata>
+uzswap::get_use_list(){return this->use_list;}
+
 void 
 uzswap::write_uzswap(int target)
 {
-    struct udata udata = this->use_list[target];
+    udata udata = this->use_list[target];
 
     //write info
     void *ptr = udata.get_va_start();
     size_t n = udata.get_ua_size(), size = 1;
     FILE *uzswap_fd;
-
+    
     struct stat uzswap_stat;
     size_t s;
     long offset = -1;
@@ -129,16 +139,88 @@ uzswap::write_uzswap(int target)
     }
     fclose(uzswap_fd);
 
-    // 4. 调整uzswap_list 和 use_list
+    // 4. 释放内存
+#ifdef DEBUG   
+    printf("[Stub] Release Memory!\n");
+#endif
+
+    if (release_memory(use_list[target].get_va_start(), use_list[target].get_va_size()) != 0)
+        handle_error("release_memory");
+
+    // 5. 调整uzswap_list 和 use_list
     this->uzswap_list.push_back(udata);
     this->use_list.erase(this->use_list.begin() + target);
 
+#ifdef DEBUG
     printf("[Stub] Save udata in UZSWAP at offset = %ld\n", offset);
+#endif
+
 }
 
 void
-uzswap::read_back_uzswap(void* page_ptr, void (*decompression_func)(struct udata *))
+uzswap::read_back_uzswap(void* page_ptr, void (*decompression_func)(udata *))
 {
+    udata target_udata;
+    struct uzswap_entry target_entry;
+    void *ptr, *p;
+    size_t offset = -1;
+    int i, j;
+
+    // 1. 定位需要读回的信息
+    for(i = 0; i < uzswap_list_size(); i++)
+    {
+        target_udata = uzswap_list[i];
+        if (target_udata.get_va_start() <= page_ptr && target_udata.get_va_start() + target_udata.get_va_size() > page_ptr)
+            break;
+    }
+    if (target_udata.get_va_start() > page_ptr && target_udata.get_va_start() + target_udata.get_va_size() <= page_ptr)
+        handle_error("read page back uzswap -> udata");
+
+#ifdef DEBUG
+    printf("[Stub] You will read back %p from page %p\n", page_ptr, target_udata.get_va_start());
+#endif
+
+    // 2. 找到该page在uzswap中的位置
+    for(int j = 0; j < mapping_size(); j++)
+    {
+        target_entry = mapping[j];
+        if (target_entry.state == UE_FREE)
+            continue;
+        if (target_entry.va_start == target_udata.get_va_start())
+        {
+            offset = target_entry.ua_start;
+            mapping[j].state = UE_FREE;
+            break;
+        }
+    }
+
+    if (offset < 0)
+        handle_error("read page back uzswap -> entry");
+    
+    // 3. 打开文件，并把数据映射到内存中
+    int fd = open(UZSWAP, O_RDWR);
+    ptr = mmap(NULL, page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
+        if (ptr == MAP_FAILED)
+            handle_error("read back mmap");   
+
+    if (decompression_func != NULL){
+        decompression_func(&target_udata);
+    }
+
+    p = memcpy(target_udata.get_va_start(), ptr, target_udata.get_va_size());
+    munmap(ptr, page_size);
+
+    // 4. 关闭文件
+    close(fd);
+
+    // 5. 调整use_list 和 uzswap_list
+    target_udata.set_ua(0);
+    use_list.push_back(target_udata);
+    uzswap_list.erase(uzswap_list.begin() + i);
+
+#ifdef DEBUG
+    printf("[Stub] Read back to %p content is %c\n", p, ((char *)p)[0]);
+#endif
 
 }
     
@@ -148,16 +230,27 @@ uzswap::mapping_size()
     return this->mapping.size();
 }
 
+void 
+uzswap::print_mapping()
+{
+    printf("UZSWAP MAPPING\n");
+    printf("No\tva\t\tua\tstate\n");
+    for (int i = 0; i < mapping_size(); i++)
+    {
+        printf("%d\t%p\t\t%zu\t%d\n", i, mapping[i].va_start, mapping[i].ua_start, mapping[i].state);
+    }
+}
+
 
 void 
 uzswap::print_lists()
 {
     printf("USE_LIST\n");
-    printf("No\tva\t\tva_size\tua_size\n");
+    printf("No\tva\t\tva_size\tua_size\tcontent\n");
     for(int i = 0; i < use_list_size(); i++)
     {
-        printf("%d\t%p\t%zu\t%zu\n", i, use_list[i].get_va_start(), \
-            use_list[i].get_va_size(), use_list[i].get_ua_size());
+        printf("%d\t%p\t%zu\t%zu\t%c\n", i, use_list[i].get_va_start(), \
+            use_list[i].get_va_size(), use_list[i].get_ua_size(), ((char *)use_list[i].get_va_start())[0]);
     }
 
     printf("UZSWAP_LIST\n");
@@ -194,7 +287,7 @@ uzswap::select_udata()
 // -------------------------------- _mmap
 
 void* 
-uzswap::_mmap(size_t size, size_t (*compression_func)(struct udata *))
+uzswap::_mmap(size_t size, size_t (*compression_func)(udata *))
 {
     void* ptr = NULL;
     int target;
@@ -208,8 +301,9 @@ uzswap::_mmap(size_t size, size_t (*compression_func)(struct udata *))
                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (ptr != MAP_FAILED)
         {
+#ifdef DEBUG
             printf("[Stub] mmap %zuB address=%p\n", size, ptr);
-
+#endif
             new_udata.set_va(ptr, size);
             use_list.push_back(new_udata);
             return ptr;
@@ -217,12 +311,16 @@ uzswap::_mmap(size_t size, size_t (*compression_func)(struct udata *))
     }
 
     // 2.  选择要swap的对象在use_list中的索引
+#ifdef DEBUG
     printf("[Stub] No Memory!\n");
+#endif
     if (size > page_size)
         return NULL;
 
     target = select_udata();
+#ifdef DEBUG
     printf("[Stub] will release memory at %p\n", use_list[target].get_va_start());    
+#endif
 
     // 3. 压缩并且设置 ua_size
     if (compression_func != NULL)
@@ -233,13 +331,8 @@ uzswap::_mmap(size_t size, size_t (*compression_func)(struct udata *))
         use_list[target].set_ua(use_list[target].get_va_size());
     }
 
-    // 4. 写入uzswap，并修改 use_list 和 uzswap_list
+    // 4. 写入uzswap，并释放内存，然后修改 use_list 和 uzswap_list
     write_uzswap(target);
-
-    // 5. 释放物理内存
-    printf("[Stub] Release Memory!\n");
-    if (release_memory(use_list[target].get_va_start(), use_list[target].get_va_size()) != 0)
-        handle_error("release_memory");
 
     // 6. 重新申请内存
     ptr = mmap(NULL, size, PROT_READ | PROT_WRITE,
@@ -252,8 +345,10 @@ uzswap::_mmap(size_t size, size_t (*compression_func)(struct udata *))
 
     // 7. 将新的udata写入use_list
 
+#ifdef DEBUG
     printf("[Stub] OK! new memory -> %p\n", ptr);
-    
+#endif    
+
     new_udata.set_va(ptr, size);
     use_list.push_back(new_udata);
     return ptr;
