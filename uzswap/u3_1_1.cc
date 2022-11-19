@@ -119,7 +119,7 @@ void* _mmap(size_t size, void (*compression_func)(struct udata *))
     {
         compression_func(&selected_udata);
     }
-
+    // TODO 压缩这一步应该就写入ua_size了
     write_uzswap(selected_udata);
     
     // munmap memory
