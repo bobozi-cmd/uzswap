@@ -1,8 +1,8 @@
-// g++ -w -c u3_2_1.cc 
-// ar crv libu3_2_1.a u3_2_1.o
-// g++ -w u3_2_1_test.cc libu3_2_1.a  -o u3test
+// g++ -w -c u4_2_1.cc 
+// ar crv libu4_2_1.a u4_2_1.o
+// g++ -w u4_2_1_test.cc libu4_2_1.a  -o u4test
 
-#include "u3_2_1.h"
+#include "u4_2_1.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <iostream>
