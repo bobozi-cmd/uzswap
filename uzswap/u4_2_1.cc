@@ -50,6 +50,7 @@ uzswap::uzswap()
     close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
 
     this->page_size = sysconf(_SC_PAGE_SIZE);
+    this->max_page_elem = 3;
     this->uzswap_cache = malloc(this->page_size);
 }
 
@@ -237,7 +238,7 @@ uzswap::print_mapping()
     printf("No\tva\t\tua\tstate\n");
     for (int i = 0; i < mapping_size(); i++)
     {
-        printf("%d\t%p\t\t%zu\t%d\n", i, mapping[i].va_start, mapping[i].ua_start, mapping[i].state);
+        printf("%d\t%p\t%zu\t%d\n", i, mapping[i].va_start, mapping[i].ua_start, mapping[i].state);
     }
 }
 
@@ -287,15 +288,18 @@ uzswap::select_udata()
 // -------------------------------- _mmap
 
 void* 
-uzswap::_mmap(size_t size, size_t (*compression_func)(udata *))
+uzswap::_mmap_page(size_t size, size_t (*compression_func)(udata *))
 {
-    void* ptr = NULL;
+    void* ptr = MAP_FAILED;
     int target;
     int munmap_ret;
     udata new_udata;
 
+    if (size > this->page_size)
+        return MAP_FAILED;
+
     // 1. 先尝试mmap
-    if (use_list_size() < 3)
+    if (use_list_size() < this->max_page_elem)
     {
         ptr = mmap(NULL, size, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -314,8 +318,6 @@ uzswap::_mmap(size_t size, size_t (*compression_func)(udata *))
 #ifdef DEBUG
     printf("[Stub] No Memory!\n");
 #endif
-    if (size > page_size)
-        return NULL;
 
     target = select_udata();
 #ifdef DEBUG
@@ -351,6 +353,30 @@ uzswap::_mmap(size_t size, size_t (*compression_func)(udata *))
 
     new_udata.set_va(ptr, size);
     use_list.push_back(new_udata);
+    return ptr;
+}
+
+void* 
+uzswap::_mmap(size_t size, size_t (*compression_func)(udata *))
+{
+    // 向上取整
+    int n = (size + page_size/2) / page_size;
+    void *ptr = MAP_FAILED;
+
+#ifdef DEBUG
+    printf("[Stub] Will apply for %d pages\n", n);
+#endif
+    // 如果想要检测申请的虚拟内存是否和物理内存绑定，需要加一个state，（还可以把uzsap删除？）
+    
+    for (int i = 0; i < n; i++)
+    {
+        void *tmp = _mmap_page(page_size, NULL);
+        
+        if (tmp == MAP_FAILED)
+            return MAP_FAILED;
+        if (i == 0)
+            ptr = tmp;
+    }
     return ptr;
 }
 

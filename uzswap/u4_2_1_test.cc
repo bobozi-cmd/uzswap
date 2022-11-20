@@ -2,11 +2,13 @@
 // ar crv libu4_2_1.a u4_2_1.o
 // g++ -w u4_2_1_test.cc libu4_2_1.a  -o u4test
 
-#include "u4_2_1.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <iostream>
 #include <string.h>
+#include <sys/mman.h>
+
+#include "u4_2_1.h"
 
 using namespace std;
 
@@ -24,14 +26,14 @@ test_read_back_uzswap(void (*decompression_func)(struct udata *));
 
 int main()
 {
-    for (int i = 0; i < 6; i++)
-    {
-        size_t va_size = sys.get_page_size();
-        void* va_start = sys._mmap(va_size, NULL);
-        if (va_start == NULL)
-            exit(EXIT_FAILURE);
-        
-        random_write(va_start, va_size);
+    void* va_start = sys._mmap(6 * sys.get_page_size(), NULL);
+    
+    if (va_start == MAP_FAILED)
+        exit(EXIT_FAILURE);
+    
+    for (int i = 0; i < sys.use_list_size(); i++)
+    {        
+        random_write(sys.get_use_list()[i].get_va_start(), sys.get_page_size());
         printf("\n");
     }
 

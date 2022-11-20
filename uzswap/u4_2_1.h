@@ -49,6 +49,7 @@ class uzswap
 {
 private:
     int page_size;
+    int max_page_elem;
     std::vector<uzswap_entry> mapping;
     std::vector<udata> uzswap_list, use_list;
     void* uzswap_cache;
@@ -76,8 +77,10 @@ public:
     int uzswap_list_size();
     int select_udata();
 
+    // _mmap_page 一次只申请一个page
+    // _mmap 可以一次申请整数倍个page，va不一定连续，（好像监控必须要连续的va？）
+    void* _mmap_page(size_t size, size_t (*compression_func)(udata *));
     void* _mmap(size_t size, size_t (*compression_func)(udata *));
-
 };
 
 
