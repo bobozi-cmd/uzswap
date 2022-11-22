@@ -74,11 +74,14 @@ private:
     void *_start;        // n page's virtual memory beginning
     size_t _len;          // total size of register virtual memory
     int _page_nums;       // registered pages number
+    int _page_size;
+
     std::vector<udata> _va_pages;
     std::vector<entry> _ua_mappings;
 
     int _max_using_pages; // maximum pages in using
     int _using_pages;     // the number of using pages
+
 
     // compress function
     // void *compress_func;
@@ -91,28 +94,49 @@ public:
 
     // setter
     void set_max_using_pages(int);
+    void set_page_size(int);
 
     // getter
     void *start();
     size_t len();
     int page_nums();
+    int page_size();
+
     std::vector<udata> va_pages();
     std::vector<entry> ua_mappings();
     int max_using_pages();
     int using_pages();
 
-    // methods
+    // public methods
     void print_ua_mappings();
     void print_va_pages();
-
+    /*
     void* register_va(void*, int);
-    void* _mmap(size_t);
+        register n virtual page for moniter, 
+        return the start virtual address pointer of beginning,
+        return MAP_FAILED if function failed;
 
+        if start has been given, meaning that user has 
+        applied memories, we only need register without mmap()
+        again.
+    */
+    void* register_va(void*, int);
+    void start_userfaultfd();
+
+    // internal methods
+    void write_uzswap(void *);
+    void read_back_page(void *);
+    int contains_va(void *);
+    void* _mmap(size_t);
 
 };
 
 // other
-int
+static void *
+default_handler_thread(void *);
+
+
+static int
 release_pa(void* , size_t);
 
 #endif

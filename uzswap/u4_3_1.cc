@@ -2,10 +2,17 @@
 #include <vector>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <inttypes.h>
 #include <unistd.h>
 #include <string.h>
+#include <pthread.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
+#include <linux/userfaultfd.h>
+#include <sys/ioctl.h>
+#include <poll.h>
 
 #include "u4_3_1.h"
 
@@ -15,19 +22,39 @@
 
 uzswap::uzswap()
 {
+    // init uzswap
+    close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
+
     this->_start = NULL;
     this->_len = -1;
     this->_page_nums = -1;
+    this->_page_size = sysconf(_SC_PAGE_SIZE);
 
     this->_max_using_pages = 3;
     this->_using_pages = -1;
+
 }
 
 uzswap::~uzswap(){}
 
+void
+uzswap::set_max_using_pages(int max_using_pages)
+{
+    if (max_using_pages > 0)
+        this->_max_using_pages = max_using_pages;
+}
+
+void
+uzswap::set_page_size(int page_size)
+{
+    if (page_size > 0)
+        this->_page_size = page_size;
+}
+
 void *uzswap::start(){return this->_start;}
 size_t uzswap::len(){return this->_len;}
 int uzswap::page_nums(){return this->_page_nums;}
+int uzswap::page_size(){return this->_page_size;}
 std::vector<udata> uzswap::va_pages(){return this->_va_pages;}
 std::vector<entry> uzswap::ua_mappings(){return this->_ua_mappings;}
 int uzswap::max_using_pages(){return this->_max_using_pages;}
@@ -36,11 +63,246 @@ int uzswap::using_pages(){return this->_using_pages;}
 void
 uzswap::print_ua_mappings()
 {
+    printf("UA_MAPPINGS");
+    printf("No\tva\t\tua\tstate\n");
     for (int i = 0; i < _ua_mappings.size(); i++)
     {
-        /* code */
+        printf("%d\t%p\t%zu\t%d\n", i, _ua_mappings[i]._va_start, \ 
+            _ua_mappings[i]._ua_start, _ua_mappings[i]._state);
     }
-    
 }
 
+void
+uzswap::print_va_pages()
+{
+    printf("VA_PAGES\n");
+    printf("No\tva\t\tva_size\tua_size\tstate\n");
+    for(int i = 0; i < _va_pages.size(); i++)
+    {
+        printf("%d\t%p\t%zu\t%zu\t%d\n", i, _va_pages[i]._va_start, \
+            _va_pages[i]._va_size, _va_pages[i]._ua_size, _va_pages[i]._state);
+    }    
+}
 
+void*
+uzswap::register_va(void* start, int n)
+{
+    this->_start = start;
+    // TODO: 检测用户指定的区域是否可以全部访问
+    if (this->_start == NULL)
+        _start = mmap(NULL, n*this->_page_size, \
+            PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    
+    if (this->_start == MAP_FAILED)
+        handle_error("register va");
+
+    this->_page_nums = n;
+    this->_len = n * this->_page_size;
+
+    // TODO: 如果是用户指定的start，还要确定里面是否已经有page被使用了
+    this->_using_pages = 0;
+
+    // 注册_va_pages
+    for (int i = 0; i < this->_page_nums; i++)
+    {
+        udata tmp = create_udata(_start + i*this->_page_size, \
+            this->_page_size, -1, UDATA_UNUSED);
+        this->_va_pages.push_back(tmp);
+    }
+
+#ifdef DEBUG
+    printf("[Stub] you registered %d pages beginning at %p\n", this->_page_nums,  this->_start);
+#endif
+
+    return this->_start;
+}
+
+void
+uzswap::start_userfaultfd()
+{
+    long uffd;      // userfaultfd file descriptor
+    struct uffdio_api uffdio_api;
+    struct uffdio_register uffdio_register;
+
+    pthread_t thr;      /* ID of thread that handles page faults */
+
+    // 1. 创建并开启userfaultfd对象
+    uffd = syscall(__NR_userfaultfd, O_CLOEXEC | O_NONBLOCK);
+    if (uffd == -1)
+        handle_error("userfaultfd");
+    uffdio_api.api = UFFD_API;
+    uffdio_api.features = 0;
+    if (ioctl(uffd, UFFDIO_API, &uffdio_api) == -1)
+        handle_error("ioctl-UFFDIO_API");
+    
+    // 2. 注册userfaultfd的监控范围
+    if (this->_start == NULL)
+        handle_error("You must use register_va() first!");
+    
+    uffdio_register.range.start = (unsigned long) this->_start;
+    uffdio_register.range.len = this->_len;
+    uffdio_register.mode = UFFDIO_REGISTER_MODE_MISSING;
+    if (ioctl(uffd, UFFDIO_REGISTER, &uffdio_register) == -1)
+        handle_error("ioctl-UFFDIO_REGISTER");
+
+    // 3. 创建线程来处理#PF
+    int s = pthread_create(&thr, NULL, default_handler_thread, (void *)uffd);
+    if (s != 0){
+        errno = s;
+        handle_error("pthread_create");
+    }
+
+#ifdef DEBUG
+    printf("[Stub] you successfully start the monitor of userfaultfd\n");
+#endif
+
+}
+
+// TODO: need a params for compress
+void
+uzswap::write_uzswap(void * target_va)
+{
+    if (this->_using_pages < this->_max_using_pages)
+        return;
+    
+    // write other page to uzswap
+    int target_idx = contains_va(target_va);
+    if (target_idx == -1)
+        handle_error("write uzswap->target va not contained");
+    
+    udata target_udata = this->_va_pages[target_idx];
+
+}
+
+void
+uzswap::read_back_page(void * target_va)
+{}
+
+int
+uzswap::contains_va(void * target_va)
+{
+    for(int i = 0; i < this->_va_pages.size(); i++)
+    {
+        udata target_udata = this->_va_pages[i];
+        if (target_udata._va_start <= target_va && target_udata._va_start + target_udata._va_size > target_va)
+            return i;
+    }
+
+    return -1;   // target_va isn't contained in va_pages
+}
+
+static void *
+default_handler_thread(void *arg)
+{
+    static struct uffd_msg msg;
+    static int fault_cnt = 0;
+    int page_size = sysconf(_SC_PAGE_SIZE);
+    long uffd;
+    static char *page = NULL;
+    struct uffdio_range uffdio_range;
+    ssize_t nread;
+    unsigned long long target_va;
+    void * target_page;
+
+    uffd = (long) arg;
+
+    for (;;) {
+
+        struct pollfd pollfd;
+        int nready;
+        pollfd.fd = uffd;
+        pollfd.events = POLLIN;
+        nready = poll(&pollfd, 1, -1);
+        if (nready == -1)
+            handle_error("poll");
+        
+        printf("\nfault_handler_thread():\n");
+        printf("    poll() returns: nready = %d; "
+                "POLLIN = %d; POLLERR = %d\n", nready,
+                (pollfd.revents & POLLIN) != 0,
+                (pollfd.revents & POLLERR) != 0);
+
+        /* Read an event from the userfaultfd. */
+
+        nread = read(uffd, &msg, sizeof(msg));
+        if (nread == 0) {
+            printf("EOF on userfaultfd!\n");
+            exit(EXIT_FAILURE);
+        }
+
+        if (nread == -1)
+            handle_error("read");
+
+        /* We expect only one kind of event; verify that assumption. */
+
+        if (msg.event != UFFD_EVENT_PAGEFAULT) {
+            fprintf(stderr, "Unexpected event on userfaultfd\n");
+            exit(EXIT_FAILURE);
+        }
+        target_va = msg.arg.pagefault.address;
+        target_page = (void *) ((unsigned long)target_va & ~(page_size - 1));
+
+        /* Display info about the page-fault event. */
+        printf("    UFFD_EVENT_PAGEFAULT event: ");
+        printf("flags = %"PRIx64"; ", msg.arg.pagefault.flags);
+        printf("address = %p\n", target_va);
+
+        // ------------------------------------
+        /*
+        UFFDIO_WAKE
+            (Since Linux 4.3.)  Wake up the thread waiting for page-fault
+            resolution on a specified memory address range.
+        */
+        // static !
+        // if (this->_using_pages < this->_max_using_pages)
+        {
+            // memset 目标地址会因为PF再次阻塞，这里一种办法是不menset
+            // memset(target_page, 'A' + fault_cnt % 20, page_size);
+            // UFFDIO_WAKE 可能用不了
+            fault_cnt++;
+            uffdio_range.start = (unsigned long)target_page;
+            uffdio_range.len = page_size;
+            if (ioctl(uffd, UFFDIO_WAKE, &uffdio_range) == -1)
+                handle_error("ioctl-UFFDIO_WAKE");
+        } 
+        // else {
+        //     printf("TODO\n");
+        // }
+
+#ifdef DEBUG
+    printf("        (uffdio_range.start returned %p)\n", uffdio_range.start);
+#endif        
+
+    }
+
+}
+
+static int
+release_memory(void* start, size_t size)
+{   // return 0 if successfully release,  else failed
+    int ret;
+
+#ifdef MADV_REMOVE
+
+    do{
+        ret = madvise(start, size, MADV_REMOVE);
+    } while (ret == -1 && errno == EAGAIN);
+
+    if (ret == 0){
+        return 0;
+    }
+#endif
+
+#ifdef MADV_DONTNEED
+
+    do{
+        ret = madvise(start, size, MADV_DONTNEED);
+    } while (ret == -1 && errno == EAGAIN);
+
+    if (ret == 0){
+        return 0;
+    }
+#endif
+
+    return -1;
+}

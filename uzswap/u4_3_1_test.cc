@@ -1,12 +1,40 @@
+// g++ -w -c u4_3_1.cc
+// ar crv libu431.a u4_3_1.o
+// g++ -w u4_3_1_test.cc libu431.a  -o u431test -lpthread
+// sudo ./u431test
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
 
 #include "u4_3_1.h"
 
+
+uzswap sys;
+
 int 
 main()
 {
+    int n = 6;           // n virtual pages
+    void *start;     // Start of region handled by userfaultfd
+
+    // 在uzswap里面注册要监控的虚拟内存范围
+    start = sys.register_va(NULL, n);
+
+    // 开启userfaultfd的监视
+    sys.start_userfaultfd();
+
+    // 使用n个page的空间，实际消耗内存是max_page_size
+    int l;
+    for (int i = 0; i < n; i++)
+    {
+        l = 0xf;
+        while(l < sys.page_size()){
+            char c = ((char *)start)[i*sys.page_size() + l];
+            printf("Read address %p in main(): %c\n", start + i*sys.page_size() + l, c);
+            l += 1024;
+            usleep(100000);
+        }
+    }
 
     exit(EXIT_SUCCESS);
 }
