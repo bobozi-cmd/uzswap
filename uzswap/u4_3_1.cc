@@ -268,8 +268,10 @@ write_uzswap(uzswap *sys, int target_idx)
     }
 
     // 定位文件写入位置
+    printf("[Stub] offset is %ld, file_size is %ld, ftell=%ld\n", offset, file_size, ftell(uzswap_fd));
     if (fseek(uzswap_fd, offset, SEEK_SET) != 0)
         handle_error("write_uzswap->fseek");
+    printf("[Stub]ftell=%ld\n", ftell(uzswap_fd));
     
     // 3. 写入内容，不够page_size的整数倍则补齐
     s = fwrite(ptr, size, n, uzswap_fd);
@@ -277,6 +279,7 @@ write_uzswap(uzswap *sys, int target_idx)
         char buf[sys->page_size() - size] = {' '};
         s += fwrite(buf, 1, sys->page_size() - size*n, uzswap_fd);
     }
+    printf("[Stub]ftell=%ld, n*size=%ld\n", ftell(uzswap_fd), n*size);
 
     if (s != sys->page_size()){
         if (s == -1)
