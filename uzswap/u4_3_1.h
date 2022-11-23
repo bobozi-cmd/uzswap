@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <vector>
+#include <linux/userfaultfd.h>
 
 #define handle_error(msg) \
     do { perror(msg); exit(EXIT_FAILURE); } while (0)
@@ -25,7 +26,7 @@
 */
 typedef struct ENTRY{
     void *_va_start;
-    size_t _ua_start;
+    long _ua_start;
     int _state;
 } entry;
 
@@ -33,21 +34,21 @@ typedef struct ENTRY{
         ._va_start = NULL, \
         ._ua_start = -1, \
         ._state = ENTRY_FREE \
-    };
+    }
 
 #define create_entry(va_start, ua_start, state) { \
         ._va_start = va_start, \
         ._ua_start = ua_start, \
         ._state = state \
-    };
+    }
 
 /*
     udata: the metadata saving the virtual page infomation
 */
 typedef struct UDATA{
     void *_va_start;
-    size_t _va_size;
-    size_t _ua_size;
+    long _va_size;
+    long _ua_size;
     int _state;
 } udata;
 
@@ -56,14 +57,14 @@ typedef struct UDATA{
         ._va_size = -1, \
         ._ua_size  = -1, \
         ._state = UDATA_UNUSED \
-    };
+    }
 
 #define create_udata(va_start, va_size, ua_size, state) { \
         ._va_start = va_start, \
         ._va_size = va_size, \
         ._ua_size = ua_size, \
         ._state = state \
-    };
+    }
 
 /*
     uzswap: the metadata saving the uzswap system infomation
@@ -95,6 +96,10 @@ public:
     void set_max_using_pages(int);
     void set_page_size(int);
     void set_udata_state(int, int);
+    void set_udata_ua_size(int, long);
+    void set_entry(int, void*, long, int);
+
+    void ua_mappings_push_back(entry);
 
     // getter
     void *start();
@@ -124,16 +129,22 @@ public:
     void start_userfaultfd();
 
     // internal methods
-    void write_uzswap(void *);
-    void read_back_page(void *);
+    // void write_uzswap(void *);
+    // void read_back_page(void *);
     int contains_va(void *);
     void update_using_pages();
 
-    void* _mmap(size_t);
+    // void* _mmap(size_t);
 
 };
 
 // other
+static void
+write_uzswap(uzswap *, int);
+
+static void *
+read_back_page(uzswap *, int);
+
 static void *
 default_handler_thread(void *);
 
@@ -145,4 +156,5 @@ typedef struct warp{
     long uffd;
     uzswap *sys;
 }warp;
+
 #endif

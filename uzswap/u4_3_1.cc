@@ -59,6 +59,30 @@ uzswap::set_udata_state(int idx, int state)
     update_using_pages();
 }
 
+void 
+uzswap::set_udata_ua_size(int idx, long ua_size)
+{
+    if (idx >= 0 && idx < _page_nums)
+        _va_pages[idx]._ua_size = ua_size;
+}
+
+void
+uzswap::set_entry(int idx, void* va_start, long ua_start, int state)
+{
+    if (idx >= 0 && idx < _ua_mappings.size())
+    {
+        _ua_mappings[idx]._va_start = va_start;
+        _ua_mappings[idx]._ua_start = ua_start;
+        _ua_mappings[idx]._state = state;
+    }
+}
+
+void 
+uzswap::ua_mappings_push_back(entry elem)
+{
+    _ua_mappings.push_back(elem);
+}
+
 void *uzswap::start(){return _start;}
 size_t uzswap::len(){return _len;}
 int uzswap::page_nums(){return _page_nums;}
@@ -71,11 +95,11 @@ int uzswap::using_pages(){return _using_pages;}
 void
 uzswap::print_ua_mappings()
 {
-    printf("UA_MAPPINGS");
+    printf("UA_MAPPINGS\n");
     printf("No\tva\t\tua\tstate\n");
     for (int i = 0; i < _ua_mappings.size(); i++)
     {
-        printf("%d\t%p\t%zu\t%d\n", i, _ua_mappings[i]._va_start, \ 
+        printf("%d\t%p\t%ld\t%d\n", i, _ua_mappings[i]._va_start, \ 
             _ua_mappings[i]._ua_start, _ua_mappings[i]._state);
     }
 }
@@ -87,7 +111,7 @@ uzswap::print_va_pages()
     printf("No\tva\t\tva_size\tua_size\tstate\n");
     for(int i = 0; i < _va_pages.size(); i++)
     {
-        printf("%d\t%p\t%zu\t%zu\t%d\n", i, _va_pages[i]._va_start, \
+        printf("%d\t%p\t%ld\t%ld\t%d\n", i, _va_pages[i]._va_start, \
             _va_pages[i]._va_size, _va_pages[i]._ua_size, _va_pages[i]._state);
     }    
 }
@@ -170,26 +194,6 @@ uzswap::start_userfaultfd()
 
 }
 
-// TODO: need a params for compress
-void
-uzswap::write_uzswap(void * target_va)
-{
-    if (_using_pages < _max_using_pages)
-        return;
-    
-    // write other page to uzswap
-    int target_idx = contains_va(target_va);
-    if (target_idx == -1)
-        handle_error("write uzswap->target va not contained");
-    
-    udata target_udata = _va_pages[target_idx];
-
-}
-
-void
-uzswap::read_back_page(void * target_va)
-{}
-
 int
 uzswap::contains_va(void * target_va)
 {
@@ -215,7 +219,133 @@ uzswap::update_using_pages()
     _using_pages = tmp;
 }
 
-void *
+static void
+write_uzswap(uzswap *sys, int target_idx)
+{
+    // TODO compress
+    sys->set_udata_ua_size(target_idx, sys->va_pages()[target_idx]._va_size);
+    // if (sys->compress_func() != NULL)
+    //     compress_func ...
+
+    udata udata = sys->va_pages()[target_idx];
+
+    //write info
+    void *ptr = udata._va_start;
+    size_t n = udata._ua_size, size = 1;
+    FILE *uzswap_fd;
+
+    struct stat uzswap_stat;
+    size_t s;
+    long offset = -1;
+    size_t file_size;
+    int i;
+
+    // 1.打开UZSWAP，并且检查文件状态
+    uzswap_fd = fopen(UZSWAP, "a");  //  在 UNIX/Linux 平台中，用文本方式或二进制方式打开文件没有任何区别。
+    if (uzswap_fd == NULL)
+        handle_error("fopen");
+
+    file_size = ftell(uzswap_fd);
+    if (file_size == -1)
+        handle_error("ftell");
+
+    // 2.在mapping里面找到可以使用的block 或者 使用新开辟的空间
+    for(i = 0; i < sys->ua_mappings().size(); i++){
+        if (sys->ua_mappings()[i]._state == ENTRY_FREE){
+            offset = i * sys->page_size();
+            break;
+        }
+    }
+
+    if (offset < 0){
+        // 需要开辟新的空间了
+        offset = file_size;
+        entry new_region = create_entry(ptr, offset, ENTRY_USING);
+        sys->ua_mappings_push_back(new_region);
+    }else{
+        // 直接修改已存在的entry
+        sys->set_entry(target_idx, ptr, offset, ENTRY_USING);
+    }
+
+    // 定位文件写入位置
+    if (fseek(uzswap_fd, offset, SEEK_SET) != 0)
+        handle_error("write_uzswap->fseek");
+    
+    // 3. 写入内容，不够page_size的整数倍则补齐
+    s = fwrite(ptr, size, n, uzswap_fd);
+    if (size*n < sys->page_size()){
+        char buf[sys->page_size() - size] = {' '};
+        s += fwrite(buf, 1, sys->page_size() - size*n, uzswap_fd);
+    }
+
+    if (s != sys->page_size()){
+        if (s == -1)
+            handle_error("write");
+
+        fprintf(stderr, "partial write\n");
+        exit(EXIT_FAILURE);
+    }
+    fclose(uzswap_fd);
+
+    // 4. 释放内存
+#ifdef DEBUG   
+    printf("[Stub] Release Memory in %p\n", sys->va_pages()[target_idx]._va_start);
+#endif
+
+    if (release_pa(sys->va_pages()[target_idx]._va_start, sys->va_pages()[target_idx]._va_size) != 0)
+        handle_error("release_memory");
+
+    // 5. 调整元数据
+    sys->set_udata_state(target_idx, UDATA_SWAP);
+}
+
+static void *
+read_back_page(uzswap *sys, int target_idx)
+{
+    udata target_udata = sys->va_pages()[target_idx];
+    entry target_entry;
+    void *ptr;
+    long offset = -1;
+
+    // 1. 找到该page在uzswap中的位置
+    for (int j = 0; j < sys->ua_mappings().size(); j++)
+    {
+        target_entry = sys->ua_mappings()[j];
+        if (target_entry._state == ENTRY_FREE)
+            continue;
+        if (target_entry._va_start == target_udata._va_start)
+        {
+            offset = target_entry._ua_start;
+            sys->ua_mappings()[j]._state = ENTRY_FREE;
+            break;
+        }
+    }
+
+    if (offset < 0)
+        handle_error("read page back uzswap -> entry");
+    
+    // 2. 打开文件，并把数据映射到内存中
+    int fd = open(UZSWAP, O_RDWR);
+    ptr = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
+    if (ptr == MAP_FAILED)
+        handle_error("read back mmap");
+
+    // TODO: decompress
+    // if (decompression_func != NULL){
+    //     decompression_func(&target_udata);
+    // }
+
+    // 4. 关闭文件
+    close(fd);
+
+    // 5. 调整元数据
+    sys->set_udata_ua_size(target_idx, -1);
+    sys->set_entry(target_idx, NULL, -1, ENTRY_FREE);
+
+    return ptr;
+}
+
+static void *
 default_handler_thread(void *arg)
 {
     static struct uffd_msg msg;
@@ -274,51 +404,52 @@ default_handler_thread(void *arg)
         printf("address = %p\n", target_va);
 
         // ------------------------------------
-        /*
-        UFFDIO_WAKE
-            (Since Linux 4.3.)  Wake up the thread waiting for page-fault
-            resolution on a specified memory address range.
-        */
+        // UDATA_USING won't trigger a #PF
+        // two conditions: UDATA_SWAP or UDATA_UNUSED and < or >=
 
-        if (sys->using_pages() < sys->max_using_pages())
-        {
-            if (page == NULL) {
-                page = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE,
-                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-                if (page == MAP_FAILED)
-                    handle_error("mmap");
+        if (sys->using_pages() >= sys->max_using_pages()){
+            int write_idx;
+            for (write_idx = 0; write_idx < sys->page_nums(); write_idx++){
+                if (write_idx != target_idx && sys->va_pages()[write_idx]._state == UDATA_USING)
+                    break;
             }
+            write_uzswap(sys, write_idx);
+        }
+            
+
+        if (sys->va_pages()[target_idx]._state == UDATA_SWAP)
+        {
+            // UDATA_SWAP
+            page = read_back_page(sys, target_idx);
+        } else {
+            // UDATA_UNUSED
+            page = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (page == MAP_FAILED)
+                handle_error("mmap");
 
             memset(page, 'A' + fault_cnt % 20, sys->page_size());
             fault_cnt++;
-
-            uffdio_copy.src = (unsigned long) page;
-            uffdio_copy.dst = (unsigned long) sys->va_pages()[target_idx]._va_start;
-            uffdio_copy.len = sys->page_size();
-            uffdio_copy.mode = 0;
-            uffdio_copy.copy = 0;
-
-            sys->set_udata_state(target_idx, UDATA_USING);
-            
-        } 
-        else {
-            printf("TODO\n");
         }
 
-        printf("        (uffdio_copy.copy returned %"PRId64")\n", uffdio_copy.copy);
+        uffdio_copy.src = (unsigned long) page;
+        uffdio_copy.dst = (unsigned long) sys->va_pages()[target_idx]._va_start;
+        uffdio_copy.len = sys->page_size();
+        uffdio_copy.mode = 0;
+        uffdio_copy.copy = 0;
 
-#ifdef DEBUG
-        printf("%d--------%d---------%d\n", sys->using_pages(), sys->max_using_pages(), target_idx);
-#endif
+        sys->set_udata_state(target_idx, UDATA_USING);
 
         if (ioctl(uffd, UFFDIO_COPY, &uffdio_copy) == -1)
             handle_error("ioctl-UFFDIO_COPY");
+        
+        munmap(page, sys->page_size());  // 释放buffer内存
     }
 
 }
 
 static int
-release_memory(void* start, size_t size)
+release_pa(void* start, size_t size)
 {   // return 0 if successfully release,  else failed
     int ret;
 

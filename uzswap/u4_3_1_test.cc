@@ -36,6 +36,23 @@ main()
         }
     }
 
+    sys.print_ua_mappings();
+    sys.print_va_pages();
+
+    for (int i = 0; i < n; i++)
+    {
+        l = 0xf;
+        while(l < sys.page_size()){
+            char c = ((char *)start)[i*sys.page_size() + l];
+            printf("Read address %p in main(): %c\n", start + i*sys.page_size() + l, c);
+            l += 2048;
+            usleep(100000);
+        }
+    }
+
+    sys.print_ua_mappings();
+    sys.print_va_pages();
+
     exit(EXIT_SUCCESS);
 }
 
