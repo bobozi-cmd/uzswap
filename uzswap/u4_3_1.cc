@@ -25,13 +25,13 @@ uzswap::uzswap()
     // init uzswap
     close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
 
-    this->_start = NULL;
-    this->_len = -1;
-    this->_page_nums = -1;
-    this->_page_size = sysconf(_SC_PAGE_SIZE);
+    _start = NULL;
+    _len = -1;
+    _page_nums = -1;
+    _page_size = sysconf(_SC_PAGE_SIZE);
 
-    this->_max_using_pages = 3;
-    this->_using_pages = -1;
+    _max_using_pages = 3;
+    _using_pages = -1;
 
 }
 
@@ -41,24 +41,32 @@ void
 uzswap::set_max_using_pages(int max_using_pages)
 {
     if (max_using_pages > 0)
-        this->_max_using_pages = max_using_pages;
+        _max_using_pages = max_using_pages;
 }
 
 void
 uzswap::set_page_size(int page_size)
 {
     if (page_size > 0)
-        this->_page_size = page_size;
+        _page_size = page_size;
 }
 
-void *uzswap::start(){return this->_start;}
-size_t uzswap::len(){return this->_len;}
-int uzswap::page_nums(){return this->_page_nums;}
-int uzswap::page_size(){return this->_page_size;}
-std::vector<udata> uzswap::va_pages(){return this->_va_pages;}
-std::vector<entry> uzswap::ua_mappings(){return this->_ua_mappings;}
-int uzswap::max_using_pages(){return this->_max_using_pages;}
-int uzswap::using_pages(){return this->_using_pages;}
+void 
+uzswap::set_udata_state(int idx, int state)
+{
+    if (idx >= 0 && idx < _page_nums)
+        _va_pages[idx]._state = state;
+    update_using_pages();
+}
+
+void *uzswap::start(){return _start;}
+size_t uzswap::len(){return _len;}
+int uzswap::page_nums(){return _page_nums;}
+int uzswap::page_size(){return _page_size;}
+std::vector<udata> uzswap::va_pages(){return _va_pages;}
+std::vector<entry> uzswap::ua_mappings(){return _ua_mappings;}
+int uzswap::max_using_pages(){return _max_using_pages;}
+int uzswap::using_pages(){return _using_pages;}
 
 void
 uzswap::print_ua_mappings()
@@ -87,34 +95,34 @@ uzswap::print_va_pages()
 void*
 uzswap::register_va(void* start, int n)
 {
-    this->_start = start;
+    _start = start;
     // TODO: 检测用户指定的区域是否可以全部访问
-    if (this->_start == NULL)
-        _start = mmap(NULL, n*this->_page_size, \
+    if (_start == NULL)
+        _start = mmap(NULL, n*_page_size, \
             PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     
-    if (this->_start == MAP_FAILED)
+    if (_start == MAP_FAILED)
         handle_error("register va");
 
-    this->_page_nums = n;
-    this->_len = n * this->_page_size;
+    _page_nums = n;
+    _len = n * _page_size;
 
     // TODO: 如果是用户指定的start，还要确定里面是否已经有page被使用了
-    this->_using_pages = 0;
+    _using_pages = 0;
 
     // 注册_va_pages
-    for (int i = 0; i < this->_page_nums; i++)
+    for (int i = 0; i < _page_nums; i++)
     {
-        udata tmp = create_udata(_start + i*this->_page_size, \
-            this->_page_size, -1, UDATA_UNUSED);
-        this->_va_pages.push_back(tmp);
+        udata tmp = create_udata(_start + i*_page_size, \
+            _page_size, -1, UDATA_UNUSED);
+        _va_pages.push_back(tmp);
     }
 
 #ifdef DEBUG
-    printf("[Stub] you registered %d pages beginning at %p\n", this->_page_nums,  this->_start);
+    printf("[Stub] you registered %d pages beginning at %p\n", _page_nums,  _start);
 #endif
 
-    return this->_start;
+    return _start;
 }
 
 void
@@ -136,17 +144,21 @@ uzswap::start_userfaultfd()
         handle_error("ioctl-UFFDIO_API");
     
     // 2. 注册userfaultfd的监控范围
-    if (this->_start == NULL)
+    if (_start == NULL)
         handle_error("You must use register_va() first!");
     
-    uffdio_register.range.start = (unsigned long) this->_start;
-    uffdio_register.range.len = this->_len;
+    uffdio_register.range.start = (unsigned long) _start;
+    uffdio_register.range.len = _len;
     uffdio_register.mode = UFFDIO_REGISTER_MODE_MISSING;
     if (ioctl(uffd, UFFDIO_REGISTER, &uffdio_register) == -1)
         handle_error("ioctl-UFFDIO_REGISTER");
 
     // 3. 创建线程来处理#PF
-    int s = pthread_create(&thr, NULL, default_handler_thread, (void *)uffd);
+    warp args = {
+        .uffd = uffd,
+        .sys = this
+    };
+    int s = pthread_create(&thr, NULL, default_handler_thread, (void *)&args);
     if (s != 0){
         errno = s;
         handle_error("pthread_create");
@@ -162,7 +174,7 @@ uzswap::start_userfaultfd()
 void
 uzswap::write_uzswap(void * target_va)
 {
-    if (this->_using_pages < this->_max_using_pages)
+    if (_using_pages < _max_using_pages)
         return;
     
     // write other page to uzswap
@@ -170,7 +182,7 @@ uzswap::write_uzswap(void * target_va)
     if (target_idx == -1)
         handle_error("write uzswap->target va not contained");
     
-    udata target_udata = this->_va_pages[target_idx];
+    udata target_udata = _va_pages[target_idx];
 
 }
 
@@ -181,9 +193,9 @@ uzswap::read_back_page(void * target_va)
 int
 uzswap::contains_va(void * target_va)
 {
-    for(int i = 0; i < this->_va_pages.size(); i++)
+    for(int i = 0; i < _va_pages.size(); i++)
     {
-        udata target_udata = this->_va_pages[i];
+        udata target_udata = _va_pages[i];
         if (target_udata._va_start <= target_va && target_udata._va_start + target_udata._va_size > target_va)
             return i;
     }
@@ -191,20 +203,33 @@ uzswap::contains_va(void * target_va)
     return -1;   // target_va isn't contained in va_pages
 }
 
-static void *
+void 
+uzswap::update_using_pages()
+{
+    int tmp = 0;
+    for (int i=0; i < _page_nums; i++)
+    {
+        if (_va_pages[i]._state == UDATA_USING)
+            tmp++;
+    }
+    _using_pages = tmp;
+}
+
+void *
 default_handler_thread(void *arg)
 {
     static struct uffd_msg msg;
     static int fault_cnt = 0;
-    int page_size = sysconf(_SC_PAGE_SIZE);
     long uffd;
-    static char *page = NULL;
-    struct uffdio_range uffdio_range;
+    uzswap *sys;
+    static void *page = NULL;
+    struct uffdio_copy uffdio_copy;
     ssize_t nread;
     unsigned long long target_va;
-    void * target_page;
+    int target_idx;
 
-    uffd = (long) arg;
+    uffd = ((warp *)arg)->uffd;
+    sys  = ((warp *)arg)->sys;
 
     for (;;) {
 
@@ -240,7 +265,8 @@ default_handler_thread(void *arg)
             exit(EXIT_FAILURE);
         }
         target_va = msg.arg.pagefault.address;
-        target_page = (void *) ((unsigned long)target_va & ~(page_size - 1));
+        // target_page = (void *) ((unsigned long)target_va & ~(sys->page_size() - 1));
+        target_idx = sys->contains_va((void *)target_va);
 
         /* Display info about the page-fault event. */
         printf("    UFFD_EVENT_PAGEFAULT event: ");
@@ -253,26 +279,40 @@ default_handler_thread(void *arg)
             (Since Linux 4.3.)  Wake up the thread waiting for page-fault
             resolution on a specified memory address range.
         */
-        // static !
-        // if (this->_using_pages < this->_max_using_pages)
+
+        if (sys->using_pages() < sys->max_using_pages())
         {
-            // memset 目标地址会因为PF再次阻塞，这里一种办法是不menset
-            // memset(target_page, 'A' + fault_cnt % 20, page_size);
-            // UFFDIO_WAKE 可能用不了
+            if (page == NULL) {
+                page = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (page == MAP_FAILED)
+                    handle_error("mmap");
+            }
+
+            memset(page, 'A' + fault_cnt % 20, sys->page_size());
             fault_cnt++;
-            uffdio_range.start = (unsigned long)target_page;
-            uffdio_range.len = page_size;
-            if (ioctl(uffd, UFFDIO_WAKE, &uffdio_range) == -1)
-                handle_error("ioctl-UFFDIO_WAKE");
+
+            uffdio_copy.src = (unsigned long) page;
+            uffdio_copy.dst = (unsigned long) sys->va_pages()[target_idx]._va_start;
+            uffdio_copy.len = sys->page_size();
+            uffdio_copy.mode = 0;
+            uffdio_copy.copy = 0;
+
+            sys->set_udata_state(target_idx, UDATA_USING);
+            
         } 
-        // else {
-        //     printf("TODO\n");
-        // }
+        else {
+            printf("TODO\n");
+        }
+
+        printf("        (uffdio_copy.copy returned %"PRId64")\n", uffdio_copy.copy);
 
 #ifdef DEBUG
-    printf("        (uffdio_range.start returned %p)\n", uffdio_range.start);
-#endif        
+        printf("%d--------%d---------%d\n", sys->using_pages(), sys->max_using_pages(), target_idx);
+#endif
 
+        if (ioctl(uffd, UFFDIO_COPY, &uffdio_copy) == -1)
+            handle_error("ioctl-UFFDIO_COPY");
     }
 
 }

@@ -87,7 +87,6 @@ private:
     // void *compress_func;
     // void *decompress_func;
 
-
 public:
     uzswap();
     ~uzswap();
@@ -95,6 +94,7 @@ public:
     // setter
     void set_max_using_pages(int);
     void set_page_size(int);
+    void set_udata_state(int, int);
 
     // getter
     void *start();
@@ -127,6 +127,8 @@ public:
     void write_uzswap(void *);
     void read_back_page(void *);
     int contains_va(void *);
+    void update_using_pages();
+
     void* _mmap(size_t);
 
 };
@@ -135,8 +137,12 @@ public:
 static void *
 default_handler_thread(void *);
 
-
 static int
 release_pa(void* , size_t);
 
+// warp
+typedef struct warp{
+    long uffd;
+    uzswap *sys;
+}warp;
 #endif
