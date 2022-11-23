@@ -241,10 +241,11 @@ write_uzswap(uzswap *sys, int target_idx)
     int i;
 
     // 1.打开UZSWAP，并且检查文件状态
-    uzswap_fd = fopen(UZSWAP, "a");  //  在 UNIX/Linux 平台中，用文本方式或二进制方式打开文件没有任何区别。
+    uzswap_fd = fopen(UZSWAP, "r+");  //  在 UNIX/Linux 平台中，用文本方式或二进制方式打开文件没有任何区别。
     if (uzswap_fd == NULL)
         handle_error("fopen");
 
+    fseek(uzswap_fd, 0, SEEK_END);
     file_size = ftell(uzswap_fd);
     if (file_size == -1)
         handle_error("ftell");

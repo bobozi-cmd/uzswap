@@ -39,7 +39,7 @@ main()
     sys.print_ua_mappings();
     sys.print_va_pages();
 
-    for (int i = 0; i < n; i++)
+    for (int i = n-1; i >= 0; i--)
     {
         l = 0xf;
         while(l < sys.page_size()){
