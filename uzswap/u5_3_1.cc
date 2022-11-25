@@ -17,7 +17,7 @@
 #include "u5_3_1.h"
 
 #ifndef DEBUG
-    #define DEBUG
+    // #define DEBUG
 #endif
 
 uzswap::uzswap()
@@ -269,10 +269,10 @@ write_uzswap(uzswap *sys, int target_idx)
     }
 
     // 定位文件写入位置
-    printf("[Stub] offset is %ld, file_size is %ld, ftell=%ld\n", offset, file_size, ftell(uzswap_fd));
+    // printf("[Stub] offset is %ld, file_size is %ld, ftell=%ld\n", offset, file_size, ftell(uzswap_fd));
     if (fseek(uzswap_fd, offset, SEEK_SET) != 0)
         handle_error("write_uzswap->fseek");
-    printf("[Stub]ftell=%ld\n", ftell(uzswap_fd));
+    // printf("[Stub]ftell=%ld\n", ftell(uzswap_fd));
     
     // 3. 写入内容，不够page_size的整数倍则补齐
     s = fwrite(ptr, size, n, uzswap_fd);
@@ -280,7 +280,7 @@ write_uzswap(uzswap *sys, int target_idx)
         char buf[sys->page_size() - size] = {' '};
         s += fwrite(buf, 1, sys->page_size() - size*n, uzswap_fd);
     }
-    printf("[Stub]ftell=%ld, n*size=%ld\n", ftell(uzswap_fd), n*size);
+    // printf("[Stub]ftell=%ld, n*size=%ld\n", ftell(uzswap_fd), n*size);
 
     if (s != sys->page_size()){
         if (s == -1)
@@ -374,13 +374,14 @@ default_handler_thread(void *arg)
         nready = poll(&pollfd, 1, -1);
         if (nready == -1)
             handle_error("poll");
-        
+
+#ifdef DEBUG
         printf("\nfault_handler_thread():\n");
         printf("    poll() returns: nready = %d; "
                 "POLLIN = %d; POLLERR = %d\n", nready,
                 (pollfd.revents & POLLIN) != 0,
                 (pollfd.revents & POLLERR) != 0);
-
+#endif
         /* Read an event from the userfaultfd. */
 
         nread = read(uffd, &msg, sizeof(msg));
@@ -402,11 +403,12 @@ default_handler_thread(void *arg)
         // target_page = (void *) ((unsigned long)target_va & ~(sys->page_size() - 1));
         target_idx = sys->contains_va((void *)target_va);
 
+#ifdef DEBUG
         /* Display info about the page-fault event. */
         printf("    UFFD_EVENT_PAGEFAULT event: ");
         printf("flags = %"PRIx64"; ", msg.arg.pagefault.flags);
         printf("address = %p\n", target_va);
-
+#endif
         // ------------------------------------
         // UDATA_USING won't trigger a #PF
         // two conditions: UDATA_SWAP or UDATA_UNUSED and < or >=
