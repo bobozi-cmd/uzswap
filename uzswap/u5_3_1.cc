@@ -13,6 +13,7 @@
 #include <linux/userfaultfd.h>
 #include <sys/ioctl.h>
 #include <poll.h>
+#include <zlib.h>
 
 #include "u5_3_1.h"
 
@@ -222,15 +223,18 @@ uzswap::update_using_pages()
 static void
 write_uzswap(uzswap *sys, int target_idx)
 {
-    // TODO compress
-    sys->set_udata_ua_size(target_idx, sys->va_pages()[target_idx]._va_size);
-    // if (sys->compress_func() != NULL)
-    //     compress_func ...
+    // compress
+    size_t compress_size = sys->va_pages()[target_idx]._va_size;
+    unsigned char compress_buf[sys->page_size()];
+    compress(compress_buf, &compress_size, (unsigned char *)(sys->va_pages()[target_idx]._va_start), sys->va_pages()[target_idx]._va_size);
+    
+    sys->set_udata_ua_size(target_idx, compress_size);
 
     udata udata = sys->va_pages()[target_idx];
-
+    printf("compress size: %ld\n", compress_size);
+    
     //write info
-    void *ptr = udata._va_start;
+    void *ptr = compress_buf;
     size_t n = udata._ua_size, size = 1;
     FILE *uzswap_fd;
 
@@ -261,26 +265,23 @@ write_uzswap(uzswap *sys, int target_idx)
     if (offset < 0){
         // 需要开辟新的空间了
         offset = file_size;
-        entry new_region = create_entry(ptr, offset, ENTRY_USING);
+        entry new_region = create_entry(udata._va_start, offset, ENTRY_USING);
         sys->ua_mappings_push_back(new_region);
     }else{
         // 直接修改已存在的entry
-        sys->set_entry(target_idx, ptr, offset, ENTRY_USING);
+        sys->set_entry(target_idx, udata._va_start, offset, ENTRY_USING);
     }
 
     // 定位文件写入位置
-    // printf("[Stub] offset is %ld, file_size is %ld, ftell=%ld\n", offset, file_size, ftell(uzswap_fd));
     if (fseek(uzswap_fd, offset, SEEK_SET) != 0)
         handle_error("write_uzswap->fseek");
-    // printf("[Stub]ftell=%ld\n", ftell(uzswap_fd));
     
     // 3. 写入内容，不够page_size的整数倍则补齐
     s = fwrite(ptr, size, n, uzswap_fd);
     if (size*n < sys->page_size()){
-        char buf[sys->page_size() - size] = {' '};
+        char buf[sys->page_size() - size*n] = {' '};
         s += fwrite(buf, 1, sys->page_size() - size*n, uzswap_fd);
     }
-    // printf("[Stub]ftell=%ld, n*size=%ld\n", ftell(uzswap_fd), n*size);
 
     if (s != sys->page_size()){
         if (s == -1)
@@ -328,25 +329,26 @@ read_back_page(uzswap *sys, int target_idx)
     if (offset < 0)
         handle_error("read page back uzswap -> entry");
     
-    // 2. 打开文件，并把数据映射到内存中
+    // 2. 打开文件，并把数据映射到内存中, mmap是以page size为单位的
     int fd = open(UZSWAP, O_RDWR);
     ptr = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
     if (ptr == MAP_FAILED)
         handle_error("read back mmap");
 
     // TODO: decompress
-    // if (decompression_func != NULL){
-    //     decompression_func(&target_udata);
-    // }
-
+    size_t uncompress_size;
+    void *uncompress_ptr = malloc(sys->page_size());
+    uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, target_udata._ua_size);
+    printf("uncompress size: %ld\n", uncompress_size);
     // 4. 关闭文件
     close(fd);
+    munmap(ptr, sys->page_size());
 
     // 5. 调整元数据
     sys->set_udata_ua_size(target_idx, -1);
     sys->set_entry(target_idx, NULL, -1, ENTRY_FREE);
 
-    return ptr;
+    return uncompress_ptr;
 }
 
 static void *
