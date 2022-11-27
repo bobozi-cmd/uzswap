@@ -43,11 +43,8 @@ void *malloc(size_t size)
 static void __mtrace_init(void) __attribute__((constructor));
 static void __mtrace_init(void)
 {
-    void *handle = NULL;
-    handle = dlopen("libc.so.6", RTLD_LAZY);
-    if (NULL == handle) {
-        return;
-    }
+    void *handle = RTLD_NEXT;
+
     real_malloc = (void *(*)(size_t))dlsym(handle, "malloc");
     if (NULL == real_malloc) {
         return;

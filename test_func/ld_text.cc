@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 int main(int argc, char **argv) {
 	char passwd[] = "password";
@@ -9,9 +10,15 @@ int main(int argc, char **argv) {
 	}
 	if (!strcmp(passwd, argv[1])) {
 		printf("\033[0;32;32mPassword Correct!\n\033[m");
-		return 1;
 	} else {
         printf("\033[0;32;31mPassword Wrong!\n\033[m");
-        return 0;
     }
+
+	void * my_malloc = malloc(4096);
+	if (my_malloc != NULL){
+		printf("You success! %p\n", my_malloc);
+	} else {
+		printf("???\n");
+	} 
+	return 0;
 }
