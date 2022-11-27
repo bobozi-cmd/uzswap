@@ -1,11 +1,17 @@
 #include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 
-int main(){
-    printf("main func addr:%p\n", main);
-    printf("start malloc\n");
-    void * pc1 = malloc(10);
-    void * pc2 = malloc(10);
-    printf("start free\n");
-    free(pc1);
+int main(int argc, char **argv) {
+	char passwd[] = "password";
+	if (argc < 2) {
+		printf("usage: %s <given-password>\n", argv[0]);
+		return 0;
+	}
+	if (!strcmp(passwd, argv[1])) {
+		printf("\033[0;32;32mPassword Correct!\n\033[m");
+		return 1;
+	} else {
+        printf("\033[0;32;31mPassword Wrong!\n\033[m");
+        return 0;
+    }
 }
