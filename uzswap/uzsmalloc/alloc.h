@@ -1,5 +1,5 @@
-#ifndef _U6_3_1_
-#define _U6_3_1_
+#ifndef _UZSMALLOC_
+#define _UZSMALLOC_
 
 #include <stddef.h>
 #include <vector>
