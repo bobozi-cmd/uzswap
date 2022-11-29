@@ -3,10 +3,13 @@
 
 #include <stddef.h>
 #include <vector>
-#include <linux/userfaultfd.h>
 
 #define handle_error(msg) \
     do { perror(msg); exit(EXIT_FAILURE); } while (0)
+
+#ifndef UFFD_USER_MODE_ONLY
+    #define UFFD_USER_MODE_ONLY 1
+#endif
 
 #define UZSWAP "UZSWAP"
 
@@ -26,7 +29,7 @@
 */
 typedef struct ENTRY{
     void *_va_start;
-    long _ua_start;
+    ssize_t _ua_start;
     int _state;
 } entry;
 
@@ -47,8 +50,8 @@ typedef struct ENTRY{
 */
 typedef struct UDATA{
     void *_va_start;
-    long _va_size;
-    long _ua_size;
+    ssize_t _va_size;
+    ssize_t _ua_size;
     int _state;
 } udata;
 
@@ -66,95 +69,80 @@ typedef struct UDATA{
         ._state = state \
     }
 
+
 /*
     uzswap: the metadata saving the uzswap system infomation
 */
 class uzswap
 {
 private:
-    void *_start;        // n page's virtual memory beginning
-    size_t _len;          // total size of register virtual memory
-    int _page_nums;       // registered pages number
-    int _page_size;
+    size_t _page_nums;       // pages number
+    size_t _page_size;
+    long _uffd;
+    pthread_t _thr;           // ID of thread that handles page faults
 
     std::vector<udata> _va_pages;
     std::vector<entry> _ua_mappings;
 
-    int _max_using_pages; // maximum pages in using
-    int _using_pages;     // the number of using pages
-
-
-    // compress function
-    // void *compress_func;
-    // void *decompress_func;
+    size_t _max_using_pages; // maximum pages in using
+    size_t _using_pages;     // the number of using pages
 
 public:
     uzswap();
     ~uzswap();
 
     // setter
-    void set_max_using_pages(int);
-    void set_page_size(int);
-    void set_udata_state(int, int);
-    void set_udata_ua_size(int, long);
-    void set_entry(int, void*, long, int);
+    void set_max_using_pages(size_t max_using_pages);
+    void set_page_size(size_t page_size);
+    void set_udata_state(size_t idx, int state);
+    void set_udata_ua_size(size_t idx, ssize_t ua_size);
+    void set_entry(size_t idx, void* va_start, ssize_t ua_start, int state);
 
-    void ua_mappings_push_back(entry);
+    void ua_mappings_push_back(entry elem);
 
     // getter
-    void *start();
-    size_t len();
-    int page_nums();
-    int page_size();
+    size_t page_nums();
+    size_t page_size();
+    long uffd();
 
     std::vector<udata> va_pages();
     std::vector<entry> ua_mappings();
-    int max_using_pages();
-    int using_pages();
+    size_t max_using_pages();
+    size_t using_pages();
 
     // public methods
     void print_ua_mappings();
     void print_va_pages();
-    /*
-    void* register_va(void*, int);
-        register n virtual page for moniter, 
-        return the start virtual address pointer of beginning,
-        return MAP_FAILED if function failed;
 
-        if start has been given, meaning that user has 
-        applied memories, we only need register without mmap()
-        again.
-    */
-    void* register_va(void*, int);
-    void start_userfaultfd();
+    void* uzs_malloc(size_t size);
+    void uzs_free(void *ptr, size_t target);
 
     // internal methods
-    // void write_uzswap(void *);
-    // void read_back_page(void *);
-    int contains_va(void *);
+    ssize_t contains_va(void *target_va);
     void update_using_pages();
-
-    // void* _mmap(size_t);
 
 };
 
 // other
+static long
+register_uffd();
+
 static void
-write_uzswap(uzswap *, int);
+register_range(long uffd, void *start, size_t len);
+
+static void 
+start_uffd();
+
+static void
+write_uzswap(uzswap *sys, size_t target_idx);
 
 static void *
-read_back_page(uzswap *, int);
+read_back_page(uzswap *sys, size_t target_idx);
 
 static void *
-default_handler_thread(void *);
+default_handler_thread(void *arg);
 
 static int
-release_pa(void* , size_t);
-
-// warp
-typedef struct warp{
-    long uffd;
-    uzswap *sys;
-}warp;
+release_pa(void* start, size_t size);
 
 #endif
