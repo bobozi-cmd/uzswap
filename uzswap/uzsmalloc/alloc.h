@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <vector>
+#include <linux/types.h>
 
 #define handle_error(msg) \
     do { perror(msg); exit(EXIT_FAILURE); } while (0)
@@ -19,12 +20,16 @@
 #define UDATA_SWAP   2
 
 // UDATA_END
-#define IS_END 0
+#define IS_END  0
 #define NOT_END 1
 
 // ENTRY_FLAG
 #define ENTRY_FREE   0
 #define ENTRY_USING  1
+
+// UZSWAP_ENABLE
+#define ENABLE  0
+#define DISABLE 1
 
 // metadata
 /*
@@ -84,6 +89,7 @@ private:
     size_t _page_size;
     long _uffd;
     pthread_t _thr;           // ID of thread that handles page faults
+    int _enable;
 
     std::vector<udata> _va_pages;
     std::vector<entry> _ua_mappings;
@@ -105,12 +111,15 @@ public:
     void set_entry(size_t idx, void* va_start, ssize_t ua_start, int state);
     ssize_t find_entry_by_va(void* va);
 
+    void set_enable(int flag);
+
     void ua_mappings_push_back(entry elem);
 
     // getter
     size_t page_nums();
     size_t page_size();
     long uffd();
+    int enable();
 
     std::vector<udata> va_pages();
     std::vector<entry> ua_mappings();

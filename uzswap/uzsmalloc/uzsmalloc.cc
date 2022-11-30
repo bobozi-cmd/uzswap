@@ -38,7 +38,7 @@ void *malloc(size_t size)
 {
     void *p = NULL;
 
-    if (size == 0 || sys.page_size() == 0){
+    if (size == 0 || sys.page_size() == 0 || sys.enable() == DISABLE){
         // constructor not be called
         p = __libc_malloc(size);
     } else {
@@ -66,8 +66,6 @@ void free(void* ptr)
         sys.uzs_free(ptr);
         // printf("free %p\n", ptr);
     }
-    
-
 }
 
 #endif

@@ -17,7 +17,7 @@
 
 #include "alloc.h"
 
-// #define DEBUG
+#define DEBUG
 
 uzswap::uzswap()
 {
@@ -27,6 +27,7 @@ uzswap::uzswap()
     _page_nums = 0;
     _page_size = sysconf(_SC_PAGE_SIZE);
     _uffd = register_uffd();
+    _enable = ENABLE;
 
     _max_using_pages = 3;
     _using_pages = 0;
@@ -94,14 +95,20 @@ uzswap::find_entry_by_va(void *va)
     for(int i = 0; i < _ua_mappings.size(); i++)
     {
         entry tmp = _ua_mappings[i];
-        if (tmp._va_start <= va && tmp._va_start + _page_size > va)
+        if (tmp._va_start <= va && tmp._va_start + _page_size > va){
             return i;
+        }
     }
 
-    printf("va->%p\n", va);
-    print_ua_mappings();
-
     return -1;
+}
+
+void
+uzswap::set_enable(int flag)
+{
+    if (flag != ENABLE && flag != DISABLE)
+        handle_error("set_enable->unexpected flag");
+    _enable = flag;
 }
 
 void 
@@ -114,6 +121,7 @@ uzswap::ua_mappings_push_back(entry elem)
 size_t uzswap::page_nums(){return _page_nums;}
 size_t uzswap::page_size(){return _page_size;}
 long uzswap::uffd(){return _uffd;}
+int uzswap::enable(){return _enable;}
 std::vector<udata> uzswap::va_pages(){return _va_pages;}
 std::vector<entry> uzswap::ua_mappings(){return _ua_mappings;}
 size_t uzswap::max_using_pages(){return _max_using_pages;}
@@ -291,15 +299,20 @@ static void
 write_uzswap(uzswap *sys, size_t target_idx)
 {
 
-    // 压缩数据，这里把buf的大小设置为pagesize+1，防止再次调用uzs_malloc
-    // size_t compress_size = sys->page_size() + 1;
-    // unsigned char compress_buf[sys->page_size() + 1];
+    printf("----------%d\n", target_idx);
+    sys->print_va_pages();
+    // 压缩数据
+    sys->set_enable(DISABLE);
+    size_t compress_size = sys->page_size();
+    unsigned char compress_buf[sys->page_size()];
     // TODO: 出bug，会在compress这里卡住，我猜测是因为已经触发了PF，当compress再次触发PF，会被阻塞掉。。。
-    // compress(compress_buf, &compress_size, (unsigned char *)(sys->va_pages()[target_idx]._va_start), sys->page_size());
-    size_t compress_size = 4096;           // 测试
+    compress(compress_buf, &compress_size, (unsigned char *)(sys->va_pages()[target_idx]._va_start), sys->page_size());
+    sys->set_enable(ENABLE);
+    
+    // size_t compress_size = 4096;           // 测试
     sys->set_udata_ua_size(target_idx, compress_size);
     udata udata = sys->va_pages()[target_idx];
-    void *compress_buf = udata._va_start;  // 测试
+    // void *compress_buf = udata._va_start;  // 测试
     
     //write info
     void *ptr = compress_buf;
@@ -398,20 +411,22 @@ read_back_page(uzswap *sys, size_t target_idx)
         handle_error("read back mmap");
 
     // TODO 解压缩
-    // size_t uncompress_size;
-    // void *uncompress_ptr = malloc(sys->page_size() + 1);
-    // uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, target_udata._ua_size);
-    
+    sys->set_enable(DISABLE);
+    size_t uncompress_size;
+    void *uncompress_ptr = malloc(sys->page_size() + 1);
+    uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, target_udata._ua_size);
+    sys->set_enable(ENABLE);
+
     // 4. 关闭文件
     close(fd);
-    // munmap(ptr, sys->page_size());
+    munmap(ptr, sys->page_size());
 
     // 5. 调整元数据
     sys->set_udata_ua_size(target_idx, -1);
     sys->set_entry(target_entry_idx, NULL, -1, ENTRY_FREE);
 
-    // return uncompress_ptr;
-    return ptr;
+    return uncompress_ptr;
+    // return ptr;  // 测试
 }
 
 static void *
@@ -498,7 +513,7 @@ default_handler_thread(void *arg)
             if (page == MAP_FAILED)
                 handle_error("handler->mmap");
 
-            memset(page, 0, sys->page_size());
+            memset(page, 'A', sys->page_size());
         }
 
         uffdio_copy.src = (unsigned long) page;
