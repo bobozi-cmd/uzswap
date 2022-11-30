@@ -311,17 +311,18 @@ read_back_page(uzswap *sys, int target_idx)
     entry target_entry;
     void *ptr;
     long offset = -1;
+    int entry_idx;
 
     // 1. 找到该page在uzswap中的位置
-    for (int j = 0; j < sys->ua_mappings().size(); j++)
+    for (entry_idx = 0; entry_idx < sys->ua_mappings().size(); entry_idx++)
     {
-        target_entry = sys->ua_mappings()[j];
+        target_entry = sys->ua_mappings()[entry_idx];
         if (target_entry._state == ENTRY_FREE)
             continue;
         if (target_entry._va_start == target_udata._va_start)
         {
             offset = target_entry._ua_start;
-            sys->ua_mappings()[j]._state = ENTRY_FREE;
+            sys->ua_mappings()[entry_idx]._state = ENTRY_FREE;
             break;
         }
     }
@@ -346,7 +347,7 @@ read_back_page(uzswap *sys, int target_idx)
 
     // 5. 调整元数据
     sys->set_udata_ua_size(target_idx, -1);
-    sys->set_entry(target_idx, NULL, -1, ENTRY_FREE);
+    sys->set_entry(entry_idx, NULL, -1, ENTRY_FREE);
 
     return uncompress_ptr;
 }

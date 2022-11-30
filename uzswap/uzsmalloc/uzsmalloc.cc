@@ -49,10 +49,9 @@ void *malloc(size_t size)
         } else {
             // 只处理申请的内存大小是pagesize的整数倍的情况
             p = sys.uzs_malloc(size);
+            // printf("malloc %p\n", p);
         }
     }
-    
-    fprintf(stderr, "size = %d, page_size=%d, ptr=%p\n", size, sys.page_size(), p);
     
     return p;
 }
@@ -61,15 +60,13 @@ extern "C"
 void free(void* ptr)
 {
     ssize_t target = sys.contains_va(ptr);
-    fprintf(stderr, "[FREE]%p\n", ptr);
     if (target == -1){
         __libc_free(ptr);
-    } else {
-        // __libc_free(ptr);
-        sys.print_va_pages();
-        sys.uzs_free(ptr, target);
-        sys.print_va_pages();
+    } else {   
+        sys.uzs_free(ptr);
+        // printf("free %p\n", ptr);
     }
+    
 
 }
 
