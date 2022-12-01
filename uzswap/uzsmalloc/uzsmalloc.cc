@@ -19,7 +19,9 @@ static uzswap sys;
 extern "C"
 void __attribute__ ((constructor)) uzs_init(void)
 {
-
+    /* Do not enable preload for child processes */
+    unsetenv("DYLD_INSERT_LIBRARIES");
+    unsetenv("LD_PRELOAD");
 }
 
 
@@ -48,7 +50,9 @@ void *malloc(size_t size)
             p = __libc_malloc(size);
         } else {
             // 只处理申请的内存大小是pagesize的整数倍的情况
+            sys.set_enable(DISABLE);
             p = sys.uzs_malloc(size);
+            sys.set_enable(ENABLE);
             // printf("malloc %p\n", p);
         }
     }
@@ -62,8 +66,10 @@ void free(void* ptr)
     ssize_t target = sys.contains_va(ptr);
     if (target == -1){
         __libc_free(ptr);
-    } else {   
+    } else {
+        sys.set_enable(DISABLE);
         sys.uzs_free(ptr);
+        sys.set_enable(ENABLE);
         // printf("free %p\n", ptr);
     }
 }

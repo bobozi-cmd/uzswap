@@ -17,7 +17,7 @@
 
 #include "alloc.h"
 
-#define DEBUG
+// #define DEBUG
 
 uzswap::uzswap()
 {
@@ -231,7 +231,7 @@ uzswap::uzs_free(void *ptr)
     update_using_pages();
 
 #ifdef DEBUG
-    printf("[Stub] ptr=%p, size=%ld\n", ptr, target_memsize);
+    printf("[Stub] uzs_free ptr=%p, size=%ld\n", ptr, target_memsize);
 #endif
 }
 
@@ -298,21 +298,15 @@ register_range(long uffd, void *start, size_t len)
 static void
 write_uzswap(uzswap *sys, size_t target_idx)
 {
-
-    printf("----------%d\n", target_idx);
-    sys->print_va_pages();
     // 压缩数据
-    sys->set_enable(DISABLE);
     size_t compress_size = sys->page_size();
     unsigned char compress_buf[sys->page_size()];
-    // TODO: 出bug，会在compress这里卡住，我猜测是因为已经触发了PF，当compress再次触发PF，会被阻塞掉。。。
+    // 出bug，会在compress这里卡住，我猜测是因为已经触发了PF，当compress再次触发PF，会被阻塞掉。。。
+    // 每次handler被启动时会关闭uzs_malloc功能，等handler结束再开启，目前运行没有问题 2022.12.01
     compress(compress_buf, &compress_size, (unsigned char *)(sys->va_pages()[target_idx]._va_start), sys->page_size());
-    sys->set_enable(ENABLE);
     
-    // size_t compress_size = 4096;           // 测试
     sys->set_udata_ua_size(target_idx, compress_size);
     udata udata = sys->va_pages()[target_idx];
-    // void *compress_buf = udata._va_start;  // 测试
     
     //write info
     void *ptr = compress_buf;
@@ -410,12 +404,10 @@ read_back_page(uzswap *sys, size_t target_idx)
     if (ptr == MAP_FAILED)
         handle_error("read back mmap");
 
-    // TODO 解压缩
-    sys->set_enable(DISABLE);
+    // 解压缩
     size_t uncompress_size;
     void *uncompress_ptr = malloc(sys->page_size() + 1);
     uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, target_udata._ua_size);
-    sys->set_enable(ENABLE);
 
     // 4. 关闭文件
     close(fd);
@@ -426,7 +418,6 @@ read_back_page(uzswap *sys, size_t target_idx)
     sys->set_entry(target_entry_idx, NULL, -1, ENTRY_FREE);
 
     return uncompress_ptr;
-    // return ptr;  // 测试
 }
 
 static void *
@@ -448,6 +439,8 @@ default_handler_thread(void *arg)
         int nready;
         pollfd.fd = sys->uffd();
         pollfd.events = POLLIN;
+        sys->set_enable(DISABLE);
+        
         nready = poll(&pollfd, 1, -1);
         if (nready == -1)
             handle_error("poll");
@@ -513,7 +506,7 @@ default_handler_thread(void *arg)
             if (page == MAP_FAILED)
                 handle_error("handler->mmap");
 
-            memset(page, 'A', sys->page_size());
+            memset(page, 0, sys->page_size());
         }
 
         uffdio_copy.src = (unsigned long) page;
@@ -529,6 +522,7 @@ default_handler_thread(void *arg)
 
         munmap(page, sys->page_size());  // 释放buffer内存
 
+        sys->set_enable(ENABLE);
     }
 
 }
