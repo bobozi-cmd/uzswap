@@ -1,0 +1,4 @@
+LD_PRELOAD=$PWD/libuzsmalloc.so \time -v redis-server --save ''
+
+redis-benchmark
+

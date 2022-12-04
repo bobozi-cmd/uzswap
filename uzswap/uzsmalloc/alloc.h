@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 #include <vector>
+#include <pthread.h>
+#include <stdlib.h>
 #include <linux/types.h>
 
 #define handle_error(msg) \

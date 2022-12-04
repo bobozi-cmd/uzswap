@@ -1,5 +1,5 @@
 // g++ -w -shared -fPIC uzsmalloc.cc -o libuzsmalloc.so -lz -lpthread
-// g++ -w ../test/test_uzsmalloc.cc -o ../test/test_uzsmalloc
+// g++ -w -g ../test/test_uzsmalloc.cc -o ../test/test_uzsmalloc
 // LD_PRELOAD=$PWD/libuzsmalloc.so ../test/test_uzsmalloc
 #define _GNU_SOURCE
 #include <stddef.h>
@@ -53,9 +53,9 @@ void *malloc(size_t size)
             sys.set_enable(DISABLE);
             p = sys.uzs_malloc(size);
             sys.set_enable(ENABLE);
-            // printf("malloc %p\n", p);
         }
     }
+    fprintf(stderr, "malloc size=%d\n", size);
     
     return p;
 }
@@ -70,7 +70,6 @@ void free(void* ptr)
         sys.set_enable(DISABLE);
         sys.uzs_free(ptr);
         sys.set_enable(ENABLE);
-        // printf("free %p\n", ptr);
     }
 }
 

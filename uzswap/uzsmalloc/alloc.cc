@@ -182,6 +182,10 @@ uzswap::uzs_malloc(size_t size)
     // 4. 更新参数using_pages
     update_using_pages();
 
+#ifdef DEBUG
+    printf("[Stub] uzs malloc for %ld memory\n", size);
+#endif
+
     return ptr;
 }
 
@@ -417,6 +421,10 @@ read_back_page(uzswap *sys, size_t target_idx)
     sys->set_udata_ua_size(target_idx, -1);
     sys->set_entry(target_entry_idx, NULL, -1, ENTRY_FREE);
 
+#ifdef DEBUG
+    printf("[Stub] read page back\n");
+#endif
+
     return uncompress_ptr;
 }
 
@@ -439,20 +447,13 @@ default_handler_thread(void *arg)
         int nready;
         pollfd.fd = sys->uffd();
         pollfd.events = POLLIN;
+        printf("[Handler] Enter\n");
         sys->set_enable(DISABLE);
         
         nready = poll(&pollfd, 1, -1);
         if (nready == -1)
             handle_error("poll");
-
-#ifdef UFFD_DEBUG
-        printf("\nfault_handler_thread():\n");
-        printf("    poll() returns: nready = %d; "
-                "POLLIN = %d; POLLERR = %d\n", nready,
-                (pollfd.revents & POLLIN) != 0,
-                (pollfd.revents & POLLERR) != 0);
-#endif
-
+        printf("[Handler] get\n");
         /* Read an event from the userfaultfd. */
 
         nread = read(sys->uffd(), &msg, sizeof(msg));
@@ -473,11 +474,8 @@ default_handler_thread(void *arg)
         target_va = msg.arg.pagefault.address;
         target_idx = sys->contains_va((void *)target_va);
 
-#ifdef UFFD_DEBUG
-        /* Display info about the page-fault event. */
-        printf("    UFFD_EVENT_PAGEFAULT event: ");
-        printf("flags = %"PRIx64"; ", msg.arg.pagefault.flags);
-        printf("address = %p\n", target_va);
+#ifdef DEBUG
+        printf("[Stub]PF at address = %p\n", target_va);
 #endif
 
         // ------------------------------------
@@ -501,6 +499,9 @@ default_handler_thread(void *arg)
             page = read_back_page(sys, target_idx);
         } else {
             // UDATA_UNUSED
+#ifdef DEBUG
+            printf("[Stub] this page haven't been used\n");
+#endif
             page = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE,
                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
             if (page == MAP_FAILED)

@@ -5,7 +5,7 @@
 int
 main(int argc, char **argv)
 {
-	int n = 100;
+	int n = 100;  // total pages = n(n-1)/2
     void *ptr[n];
 
 	for (int i = 1; i <= n; i++)
@@ -16,7 +16,7 @@ main(int argc, char **argv)
 	for (int i = 1; i <= n; i++)
 	{
 		int l = 0xf;
-		// printf("=============%d=========\n", i);
+		printf("=============%d=========\n", i);
         while(l < 4096*i){
             char c = ((char *)ptr[i-1])[l];
             // printf("Read address %p in main(): %c\n", ptr[i-1] + (i-1)*4096 + l, c);
