@@ -5,7 +5,7 @@
 int
 main(int argc, char **argv)
 {
-	int n = 100;  // total pages = n(n-1)/2
+	int n = 10;  // total pages = n(n-1)/2
     void *ptr[n];
 
 	for (int i = 1; i <= n; i++)
