@@ -1,51 +1,896 @@
-LD_PRELOAD:
-7548:M 08 Dec 2022 02:09:02.081 # Redis is now ready to exit, bye bye...
-        Command being timed: "redis-server --save "
-        User time (seconds): 12.68
-        System time (seconds): 5.23
-        Percent of CPU this job got: 44%
-        Elapsed (wall clock) time (h:mm:ss or m:ss): 0:40.49
-        Average shared text size (kbytes): 0
-        Average unshared data size (kbytes): 0
-        Average stack size (kbytes): 0
-        Average total size (kbytes): 0
-        Maximum resident set size (kbytes): 9872
-        Average resident set size (kbytes): 0
-        Major (requiring I/O) page faults: 12
-        Minor (reclaiming a frame) page faults: 1424
-        Voluntary context switches: 116446
-        Involuntary context switches: 406
-        Swaps: 0
-        File system inputs: 2048
-        File system outputs: 0
-        Socket messages sent: 0
-        Socket messages received: 0
-        Signals delivered: 0
-        Page size (bytes): 4096
-        Exit status: 0
-
-No LD_PRELOAD:
-7754:M 08 Dec 2022 02:09:57.548 # Redis is now ready to exit, bye bye...
-        Command being timed: "redis-server --save "
-        User time (seconds): 12.93
-        System time (seconds): 5.02
-        Percent of CPU this job got: 61%
-        Elapsed (wall clock) time (h:mm:ss or m:ss): 0:29.06
-        Average shared text size (kbytes): 0
-        Average unshared data size (kbytes): 0
-        Average stack size (kbytes): 0
-        Average total size (kbytes): 0
-        Maximum resident set size (kbytes): 9464
-        Average resident set size (kbytes): 0
-        Major (requiring I/O) page faults: 0
-        Minor (reclaiming a frame) page faults: 1418
-        Voluntary context switches: 124820
-        Involuntary context switches: 159
-        Swaps: 0
-        File system inputs: 0
-        File system outputs: 0
-        Socket messages sent: 0
-        Socket messages received: 0
-        Signals delivered: 0
-        Page size (bytes): 4096
-        Exit status: 0
+execve("/usr/bin/redis-server", ["redis-server"], 0x7fff6bd5d3e0 /* 30 vars */) = 0
+brk(NULL)                               = 0x555ac30c3000
+arch_prctl(0x3001 /* ARCH_??? */, 0x7ffc8ae40f30) = -1 EINVAL (Invalid argument)
+access("/etc/ld.so.preload", R_OK)      = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=68850, ...}) = 0
+mmap(NULL, 68850, PROT_READ, MAP_PRIVATE, 3, 0) = 0x7fc797d75000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libdl.so.2", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0 \22\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=18848, ...}) = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fc797d73000
+mmap(NULL, 20752, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc797d6d000
+mmap(0x7fc797d6e000, 8192, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1000) = 0x7fc797d6e000
+mmap(0x7fc797d70000, 4096, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x3000) = 0x7fc797d70000
+mmap(0x7fc797d71000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x3000) = 0x7fc797d71000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libatomic.so.1", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\200!\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=30968, ...}) = 0
+mmap(NULL, 37032, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc797d63000
+mmap(0x7fc797d65000, 12288, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x2000) = 0x7fc797d65000
+mmap(0x7fc797d68000, 8192, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x5000) = 0x7fc797d68000
+mmap(0x7fc797d6a000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x6000) = 0x7fc797d6a000
+mmap(0x7fc797d6c000, 168, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x7fc797d6c000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/liblua5.1-cjson.so.0", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0@\35\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=31240, ...}) = 0
+mmap(NULL, 2126368, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc797b5b000
+mprotect(0x7fc797b61000, 2097152, PROT_NONE) = 0
+mmap(0x7fc797d61000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x6000) = 0x7fc797d61000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/liblua5.1-bitop.so.0", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\200\n\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=10328, ...}) = 0
+mmap(NULL, 2105464, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc797958000
+mprotect(0x7fc79795a000, 2093056, PROT_NONE) = 0
+mmap(0x7fc797b59000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1000) = 0x7fc797b59000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/liblua5.1.so.0", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\340\210\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=196384, ...}) = 0
+mmap(NULL, 198224, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc797927000
+mmap(0x7fc79792e000, 118784, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x7000) = 0x7fc79792e000
+mmap(0x7fc79794b000, 40960, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x24000) = 0x7fc79794b000
+mmap(0x7fc797955000, 12288, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x2d000) = 0x7fc797955000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libjemalloc.so.2", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\0y\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=744776, ...}) = 0
+mmap(NULL, 2994480, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc79764b000
+mprotect(0x7fc797652000, 696320, PROT_NONE) = 0
+mmap(0x7fc797652000, 626688, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x7000) = 0x7fc797652000
+mmap(0x7fc7976eb000, 65536, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xa0000) = 0x7fc7976eb000
+mmap(0x7fc7976fc000, 24576, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xb0000) = 0x7fc7976fc000
+mmap(0x7fc797702000, 2244912, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x7fc797702000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libm.so.6", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\300\323\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=1369384, ...}) = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fc797649000
+mmap(NULL, 1368336, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7974fa000
+mmap(0x7fc797507000, 684032, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xd000) = 0x7fc797507000
+mmap(0x7fc7975ae000, 626688, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xb4000) = 0x7fc7975ae000
+mmap(0x7fc797647000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x14c000) = 0x7fc797647000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/librt.so.1", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0 '\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=35960, ...}) = 0
+mmap(NULL, 39904, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7974f0000
+mmap(0x7fc7974f2000, 16384, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x2000) = 0x7fc7974f2000
+mmap(0x7fc7974f6000, 8192, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x6000) = 0x7fc7974f6000
+mmap(0x7fc7974f8000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x7000) = 0x7fc7974f8000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libhiredis.so.0.14", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\2005\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=71808, ...}) = 0
+mmap(NULL, 73880, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7974dd000
+mprotect(0x7fc7974e0000, 57344, PROT_NONE) = 0
+mmap(0x7fc7974e0000, 40960, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x3000) = 0x7fc7974e0000
+mmap(0x7fc7974ea000, 12288, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0xd000) = 0x7fc7974ea000
+mmap(0x7fc7974ee000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x10000) = 0x7fc7974ee000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libpthread.so.0", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\220q\0\0\0\0\0\0"..., 832) = 832
+pread64(3, "\4\0\0\0\24\0\0\0\3\0\0\0GNU\0{E6\364\34\332\245\210\204\10\350-\0106\343="..., 68, 824) = 68
+fstat(3, {st_mode=S_IFREG|0755, st_size=157224, ...}) = 0
+pread64(3, "\4\0\0\0\24\0\0\0\3\0\0\0GNU\0{E6\364\34\332\245\210\204\10\350-\0106\343="..., 68, 824) = 68
+mmap(NULL, 140408, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7974ba000
+mmap(0x7fc7974c0000, 69632, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x6000) = 0x7fc7974c0000
+mmap(0x7fc7974d1000, 24576, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x17000) = 0x7fc7974d1000
+mmap(0x7fc7974d7000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1c000) = 0x7fc7974d7000
+mmap(0x7fc7974d9000, 13432, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x7fc7974d9000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libc.so.6", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\300A\2\0\0\0\0\0"..., 832) = 832
+pread64(3, "\6\0\0\0\4\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0"..., 784, 64) = 784
+pread64(3, "\4\0\0\0\20\0\0\0\5\0\0\0GNU\0\2\0\0\300\4\0\0\0\3\0\0\0\0\0\0\0", 32, 848) = 32
+pread64(3, "\4\0\0\0\24\0\0\0\3\0\0\0GNU\0\30x\346\264ur\f|Q\226\236i\253-'o"..., 68, 880) = 68
+fstat(3, {st_mode=S_IFREG|0755, st_size=2029592, ...}) = 0
+pread64(3, "\6\0\0\0\4\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0@\0\0\0\0\0\0\0"..., 784, 64) = 784
+pread64(3, "\4\0\0\0\20\0\0\0\5\0\0\0GNU\0\2\0\0\300\4\0\0\0\3\0\0\0\0\0\0\0", 32, 848) = 32
+pread64(3, "\4\0\0\0\24\0\0\0\3\0\0\0GNU\0\30x\346\264ur\f|Q\226\236i\253-'o"..., 68, 880) = 68
+mmap(NULL, 2037344, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7972c8000
+mmap(0x7fc7972ea000, 1540096, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x22000) = 0x7fc7972ea000
+mmap(0x7fc797462000, 319488, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x19a000) = 0x7fc797462000
+mmap(0x7fc7974b0000, 24576, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1e7000) = 0x7fc7974b0000
+mmap(0x7fc7974b6000, 13920, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x7fc7974b6000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libstdc++.so.6", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\3\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0`\341\t\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=1956992, ...}) = 0
+mmap(NULL, 1972224, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7970e6000
+mprotect(0x7fc79717c000, 1290240, PROT_NONE) = 0
+mmap(0x7fc79717c000, 987136, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x96000) = 0x7fc79717c000
+mmap(0x7fc79726d000, 299008, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x187000) = 0x7fc79726d000
+mmap(0x7fc7972b7000, 57344, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x1d0000) = 0x7fc7972b7000
+mmap(0x7fc7972c5000, 10240, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_ANONYMOUS, -1, 0) = 0x7fc7972c5000
+close(3)                                = 0
+openat(AT_FDCWD, "/lib/x86_64-linux-gnu/libgcc_s.so.1", O_RDONLY|O_CLOEXEC) = 3
+read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0\3405\0\0\0\0\0\0"..., 832) = 832
+fstat(3, {st_mode=S_IFREG|0644, st_size=104984, ...}) = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fc7970e4000
+mmap(NULL, 107592, PROT_READ, MAP_PRIVATE|MAP_DENYWRITE, 3, 0) = 0x7fc7970c9000
+mmap(0x7fc7970cc000, 73728, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x3000) = 0x7fc7970cc000
+mmap(0x7fc7970de000, 16384, PROT_READ, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x15000) = 0x7fc7970de000
+mmap(0x7fc7970e2000, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 3, 0x18000) = 0x7fc7970e2000
+close(3)                                = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fc7970c7000
+mmap(NULL, 16384, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fc7970c3000
+arch_prctl(ARCH_SET_FS, 0x7fc7970c4f80) = 0
+mprotect(0x7fc7974b0000, 16384, PROT_READ) = 0
+mprotect(0x7fc7970e2000, 4096, PROT_READ) = 0
+mprotect(0x7fc797647000, 4096, PROT_READ) = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7fc7970c1000
+mprotect(0x7fc7972b7000, 45056, PROT_READ) = 0
+mprotect(0x7fc7974d7000, 4096, PROT_READ) = 0
+mprotect(0x7fc7974ee000, 4096, PROT_READ) = 0
+mprotect(0x7fc7974f8000, 4096, PROT_READ) = 0
+mprotect(0x7fc797d71000, 4096, PROT_READ) = 0
+mprotect(0x7fc7976fc000, 20480, PROT_READ) = 0
+mprotect(0x7fc797955000, 8192, PROT_READ) = 0
+mprotect(0x7fc797b59000, 4096, PROT_READ) = 0
+mprotect(0x7fc797d61000, 4096, PROT_READ) = 0
+mprotect(0x7fc797d6a000, 4096, PROT_READ) = 0
+mprotect(0x555ac2d27000, 4096, PROT_READ) = 0
+mprotect(0x7fc797db3000, 4096, PROT_READ) = 0
+munmap(0x7fc797d75000, 68850)           = 0
+set_tid_address(0x7fc7970c5250)         = 9451
+set_robust_list(0x7fc7970c5260, 24)     = 0
+rt_sigaction(SIGRTMIN, {sa_handler=0x7fc7974c0bf0, sa_mask=[], sa_flags=SA_RESTORER|SA_SIGINFO, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigaction(SIGRT_1, {sa_handler=0x7fc7974c0c90, sa_mask=[], sa_flags=SA_RESTORER|SA_RESTART|SA_SIGINFO, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigprocmask(SIG_UNBLOCK, [RTMIN RT_1], NULL, 8) = 0
+prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+readlink("/etc/malloc.conf", 0x7ffc8ae3fdf0, 4096) = -1 ENOENT (No such file or directory)
+open("/proc/sys/vm/overcommit_memory", O_RDONLY|O_CLOEXEC) = 3
+read(3, "0", 1)                         = 1
+close(3)                                = 0
+open("/sys/kernel/mm/transparent_hugepage/enabled", O_RDONLY) = 3
+read(3, "always [madvise] never\n", 24) = 23
+close(3)                                = 0
+mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7fc797db2000
+madvise(0x7fc797db2000, 4096, MADV_FREE) = 0
+munmap(0x7fc797db2000, 4096)            = 0
+mmap(NULL, 2097152, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7fc796ec1000
+munmap(0x7fc796ec1000, 2097152)         = 0
+mmap(NULL, 4190208, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7fc796cc2000
+munmap(0x7fc796cc2000, 1302528)         = 0
+munmap(0x7fc797000000, 790528)          = 0
+brk(NULL)                               = 0x555ac30c3000
+mmap(NULL, 2097152, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7fc796c00000
+mmap(NULL, 4194304, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7fc796800000
+sched_getaffinity(9451, 128, [0, 1, 2, 3]) = 16
+openat(AT_FDCWD, "/usr/lib/locale/locale-archive", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=14537584, ...}) = 0
+mmap(NULL, 14537584, PROT_READ, MAP_PRIVATE, 3, 0) = 0x7fc795a22000
+close(3)                                = 0
+openat(AT_FDCWD, "/etc/localtime", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=2852, ...}) = 0
+fstat(3, {st_mode=S_IFREG|0644, st_size=2852, ...}) = 0
+read(3, "TZif2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\6\0\0\0\6\0\0\0\0"..., 4096) = 2852
+lseek(3, -1810, SEEK_CUR)               = 1042
+read(3, "TZif2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\6\0\0\0\6\0\0\0\0"..., 4096) = 1810
+close(3)                                = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/dev/urandom", O_RDONLY) = 3
+fstat(3, {st_mode=S_IFCHR|0666, st_rdev=makedev(0x1, 0x9), ...}) = 0
+ioctl(3, TCGETS, 0x7ffc8ae40ba0)        = -1 EINVAL (Invalid argument)
+read(3, "Vd\324Y\343\222\311\3\260)\375\3143\24C\v\233\264X\2422=J\272\315\364j\rUd\331E"..., 4096) = 4096
+close(3)                                = 0
+pipe([3, 4])                            = 0
+fcntl(3, F_GETFL)                       = 0 (flags O_RDONLY)
+fcntl(3, F_SETFL, O_RDONLY|O_NONBLOCK)  = 0
+fcntl(4, F_GETFL)                       = 0x1 (flags O_WRONLY)
+fcntl(4, F_SETFL, O_WRONLY|O_NONBLOCK)  = 0
+getcwd("/home/zwb/Documents/Proj_uzswap/uzswap/uzsmalloc", 1024) = 49
+getpid()                                = 9451
+getpid()                                = 9451
+fstat(1, {st_mode=S_IFREG|0664, st_size=15201, ...}) = 0
+write(1, "9451:C 12 Dec 2022 06:08:32.733 "..., 809451:C 12 Dec 2022 06:08:32.733 # oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo
+) = 80
+getpid()                                = 9451
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:C 12 Dec 2022 06:08:32.734 "..., 1169451:C 12 Dec 2022 06:08:32.734 # Redis version=5.0.7, bits=64, commit=00000000, modified=0, pid=9451, just started
+) = 116
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:C 12 Dec 2022 06:08:32.734 "..., 1669451:C 12 Dec 2022 06:08:32.734 # Warning: no config file specified, using the default config. In order to specify a config file use redis-server /path/to/redis.conf
+) = 166
+rt_sigaction(SIGHUP, {sa_handler=SIG_IGN, sa_mask=[HUP], sa_flags=SA_RESTORER|SA_RESTART, sa_restorer=0x7fc79730b090}, {sa_handler=SIG_DFL, sa_mask=[], sa_flags=0}, 8) = 0
+rt_sigaction(SIGPIPE, {sa_handler=SIG_IGN, sa_mask=[PIPE], sa_flags=SA_RESTORER|SA_RESTART, sa_restorer=0x7fc79730b090}, {sa_handler=SIG_DFL, sa_mask=[], sa_flags=0}, 8) = 0
+rt_sigaction(SIGTERM, {sa_handler=0x555ac2c605c0, sa_mask=[], sa_flags=SA_RESTORER, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigaction(SIGINT, {sa_handler=0x555ac2c605c0, sa_mask=[], sa_flags=SA_RESTORER, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigaction(SIGSEGV, {sa_handler=0x555ac2caab00, sa_mask=[], sa_flags=SA_RESTORER|SA_NODEFER|SA_RESETHAND|SA_SIGINFO, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigaction(SIGBUS, {sa_handler=0x555ac2caab00, sa_mask=[], sa_flags=SA_RESTORER|SA_NODEFER|SA_RESETHAND|SA_SIGINFO, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigaction(SIGFPE, {sa_handler=0x555ac2caab00, sa_mask=[], sa_flags=SA_RESTORER|SA_NODEFER|SA_RESETHAND|SA_SIGINFO, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+rt_sigaction(SIGILL, {sa_handler=0x555ac2caab00, sa_mask=[], sa_flags=SA_RESTORER|SA_NODEFER|SA_RESETHAND|SA_SIGINFO, sa_restorer=0x7fc7974ce420}, NULL, 8) = 0
+getpid()                                = 9451
+sysinfo({uptime=20815, loads=[3680, 960, 224], totalram=4078813184, freeram=300761088, sharedram=12292096, bufferram=109727744, totalswap=1964396544, freeswap=1964396544, procs=705, totalhigh=0, freehigh=0, mem_unit=1}) = 0
+prlimit64(0, RLIMIT_NOFILE, NULL, {rlim_cur=1024*1024, rlim_max=1024*1024}) = 0
+epoll_create(1024)                      = 5
+socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP) = 6
+setsockopt(6, SOL_IPV6, IPV6_V6ONLY, [1], 4) = 0
+setsockopt(6, SOL_SOCKET, SO_REUSEADDR, [1], 4) = 0
+bind(6, {sa_family=AF_INET6, sin6_port=htons(6379), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "::", &sin6_addr), sin6_scope_id=0}, 28) = 0
+listen(6, 511)                          = 0
+fcntl(6, F_GETFL)                       = 0x2 (flags O_RDWR)
+fcntl(6, F_SETFL, O_RDWR|O_NONBLOCK)    = 0
+socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 7
+setsockopt(7, SOL_SOCKET, SO_REUSEADDR, [1], 4) = 0
+bind(7, {sa_family=AF_INET, sin_port=htons(6379), sin_addr=inet_addr("0.0.0.0")}, 16) = 0
+listen(7, 511)                          = 0
+fcntl(7, F_GETFL)                       = 0x2 (flags O_RDWR)
+fcntl(7, F_SETFL, O_RDWR|O_NONBLOCK)    = 0
+epoll_ctl(5, EPOLL_CTL_ADD, 6, {EPOLLIN, {u32=6, u64=6}}) = 0
+epoll_ctl(5, EPOLL_CTL_ADD, 7, {EPOLLIN, {u32=7, u64=7}}) = 0
+epoll_ctl(5, EPOLL_CTL_ADD, 3, {EPOLLIN, {u32=3, u64=3}}) = 0
+openat(AT_FDCWD, "./cjson.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/local/share/lua/5.1/cjson.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/local/share/lua/5.1/cjson/init.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/local/lib/lua/5.1/cjson.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/local/lib/lua/5.1/cjson/init.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/share/lua/5.1/cjson.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/share/lua/5.1/cjson/init.lua", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "./cjson.so", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/local/lib/lua/5.1/cjson.so", O_RDONLY) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/lua/5.1/cjson.so", O_RDONLY) = 8
+close(8)                                = 0
+futex(0x7fc797d720c8, FUTEX_WAKE_PRIVATE, 2147483647) = 0
+openat(AT_FDCWD, "/usr/lib/x86_64-linux-gnu/lua/5.1/cjson.so", O_RDONLY|O_CLOEXEC) = 8
+read(8, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\3\0>\0\1\0\0\0@\35\0\0\0\0\0\0"..., 832) = 832
+fstat(8, {st_mode=S_IFREG|0644, st_size=31240, ...}) = 0
+close(8)                                = 0
+ioctl(1, TCGETS, 0x7ffc8ae40de0)        = -1 ENOTTY (Inappropriate ioctl for device)
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:M 12 Dec 2022 06:08:32.741 "..., 709451:M 12 Dec 2022 06:08:32.741 * Running mode=standalone, port=6379.
+) = 70
+openat(AT_FDCWD, "/proc/sys/net/core/somaxconn", O_RDONLY) = 8
+fstat(8, {st_mode=S_IFREG|0644, st_size=0, ...}) = 0
+read(8, "4096\n", 1024)                 = 5
+close(8)                                = 0
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:M 12 Dec 2022 06:08:32.742 "..., 539451:M 12 Dec 2022 06:08:32.742 # Server initialized
+) = 53
+openat(AT_FDCWD, "/proc/sys/vm/overcommit_memory", O_RDONLY) = 8
+fstat(8, {st_mode=S_IFREG|0644, st_size=0, ...}) = 0
+read(8, "0\n", 1024)                    = 2
+close(8)                                = 0
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:M 12 Dec 2022 06:08:32.743 "..., 2879451:M 12 Dec 2022 06:08:32.743 # WARNING overcommit_memory is set to 0! Background save may fail under low memory condition. To fix this issue add 'vm.overcommit_memory = 1' to /etc/sysctl.conf and then reboot or run the command 'sysctl vm.overcommit_memory=1' for this to take effect.
+) = 287
+openat(AT_FDCWD, "/sys/kernel/mm/transparent_hugepage/enabled", O_RDONLY) = 8
+fstat(8, {st_mode=S_IFREG|0644, st_size=4096, ...}) = 0
+read(8, "always [madvise] never\n", 4096) = 23
+close(8)                                = 0
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:M 12 Dec 2022 06:08:32.743 "..., 4029451:M 12 Dec 2022 06:08:32.743 # WARNING you have Transparent Huge Pages (THP) support enabled in your kernel. This will create latency and memory usage issues with Redis. To fix this issue run the command 'echo never > /sys/kernel/mm/transparent_hugepage/enabled' as root, and add it to your /etc/rc.local in order to retain the setting after a reboot. Redis must be restarted after THP is disabled.
+) = 402
+mmap(NULL, 8392704, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_STACK, -1, 0) = 0x7fc795221000
+mprotect(0x7fc795222000, 8388608, PROT_READ|PROT_WRITE) = 0
+clone(child_stack=0x7fc795a1f770, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9452], tls=0x7fc795a21700, child_tidptr=0x7fc795a219d0) = 9452
+mmap(NULL, 8392704, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_STACK, -1, 0) = 0x7fc794a20000
+mprotect(0x7fc794a21000, 8388608, PROT_READ|PROT_WRITE) = 0
+clone(child_stack=0x7fc79521e770, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9453], tls=0x7fc795220700, child_tidptr=0x7fc7952209d0) = 9453
+mmap(NULL, 8392704, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_STACK, -1, 0) = 0x7fc79421f000
+mprotect(0x7fc794220000, 8388608, PROT_READ|PROT_WRITE) = 0
+clone(child_stack=0x7fc794a1d770, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, parent_tid=[9454], tls=0x7fc794a1f700, child_tidptr=0x7fc794a1f9d0) = 9454
+openat(AT_FDCWD, "dump.rdb", O_RDONLY)  = 8
+fstat(8, {st_mode=S_IFREG|0664, st_size=92, ...}) = 0
+fstat(8, {st_mode=S_IFREG|0664, st_size=92, ...}) = 0
+read(8, "REDIS0009\372\tredis-ver\0055.0.7\372\nredi"..., 4096) = 92
+close(8)                                = 0
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:M 12 Dec 2022 06:08:32.746 "..., 699451:M 12 Dec 2022 06:08:32.746 * DB loaded from disk: 0.001 seconds
+) = 69
+getpid()                                = 9451
+getpid()                                = 9451
+write(1, "9451:M 12 Dec 2022 06:08:32.746 "..., 629451:M 12 Dec 2022 06:08:32.746 * Ready to accept connections
+) = 62
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 0)             = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 99)            = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, [], 10128, 100)           = 0
+getpid()                                = 9451
+openat(AT_FDCWD, "/proc/9451/stat", O_RDONLY) = 8
+read(8, "9451 (redis-server) R 9448 9448 "..., 4096) = 323
+close(8)                                = 0
+read(3, 0x7ffc8ae40e37, 1)              = -1 EAGAIN (Resource temporarily unavailable)
+epoll_wait(5, 0x7fc796d0f500, 10128, 100) = -1 EINTR (Interrupted system call)
+strace: Process 9451 detached
+9451:signal-handler (1670854122) Received SIGINT scheduling shutdown...
+9451:M 12 Dec 2022 06:08:42.665 # User requested shutdown...
+9451:M 12 Dec 2022 06:08:42.665 * Saving the final RDB snapshot before exiting.
+9451:M 12 Dec 2022 06:08:42.666 * DB saved on disk
+9451:M 12 Dec 2022 06:08:42.666 # Redis is now ready to exit, bye bye...

@@ -5,6 +5,7 @@
 #include <vector>
 #include <pthread.h>
 #include <stdlib.h>
+#include <signal.h>
 #include <linux/types.h>
 
 // #define handle_error(msg) \
@@ -164,5 +165,8 @@ default_handler_thread(void *arg);
 
 static int
 release_pa(void* start, size_t size);
+
+static void
+handler(int sig, siginfo_t *si, void *unused);
 
 #endif

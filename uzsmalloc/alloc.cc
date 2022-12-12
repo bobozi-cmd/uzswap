@@ -22,7 +22,7 @@
 uzswap::uzswap()
 {
     // init uzswap
-    close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
+    // close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
 
     // _page_nums = 0;
     _page_size = sysconf(_SC_PAGE_SIZE);
@@ -38,6 +38,16 @@ uzswap::uzswap()
         errno = s;
         handle_error("pthread_create");
     }
+
+    // 注册signel的handler
+    struct sigaction sa;
+
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_sigaction = handler;
+    if (sigaction(SIGSEGV, &sa, NULL) == -1)
+        handle_error("sigaction");
+
 }
 
 uzswap::~uzswap(){}
@@ -101,7 +111,11 @@ uzswap::find_entry_by_va(void *va)
     }
 
 #ifdef DEBUG
-    fprintf(stderr, "[Stub] not found va %p\n", va);
+    fprintf(stderr, "[Stub] not found va entry %p\n", va);
+    
+    fprintf(stderr, "=====================find_entry================\n");
+    print_va_pages();
+    print_ua_mappings();
 #endif
 
     return -1;
@@ -216,28 +230,29 @@ uzswap::uzs_free(void *ptr)
     ssize_t entry_idx;
     uffdio_range uffdio_range;
 
-#ifdef DEBUG_1
+#ifdef DEBUG
     fprintf(stderr, "==============================3===========================\n");
     print_va_pages();
     print_ua_mappings();
 #endif
 
+    // 查看udata是否在uzswap中
+    if (target_udata._state == UDATA_SWAP){
+        // 调整uzswap, 直接修改元数据就行
+        entry_idx = find_entry_by_va(target_udata._va_start);
+        set_entry(entry_idx, NULL, -1, ENTRY_FREE);
+    }
+    
+    // 如果udata是连续的，还需要继续清除剩下的pages
     while (target_udata._is_end != IS_END)
     {
         // 删除udata元数据
         _va_pages.erase(_va_pages.begin() + target);
-        // 查看udata是否在uzswap中
-        if (target_udata._ua_size > 0){
-            // 调整uzswap, 直接修改元数据就行
-            entry_idx = find_entry_by_va(target_udata._va_start);
-            set_entry(entry_idx, NULL, -1, ENTRY_FREE);
-        }
-
         
         target_udata = _va_pages[target];
         target_memsize += _page_size;
 
-        if (target_udata._ua_size > 0){
+        if (target_udata._state == UDATA_SWAP){
             entry_idx = find_entry_by_va(target_udata._va_start);
             set_entry(entry_idx, NULL, -1, ENTRY_FREE);
         }
@@ -258,7 +273,7 @@ uzswap::uzs_free(void *ptr)
     // 更新参数using_pages
     update_using_pages();
 
-#ifdef DEBUG_1
+#ifdef DEBUG
     fprintf(stderr, "==============================4===========================\n");
     print_va_pages();
     print_ua_mappings();
@@ -448,7 +463,7 @@ read_back_page(uzswap *sys, size_t target_idx)
     if (ptr == MAP_FAILED)
         handle_error("read back mmap");
 
-    // 解压缩
+    // 3. 解压缩
     size_t uncompress_size;
     void *uncompress_ptr = malloc(sys->page_size());
     uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, target_udata._ua_size);
@@ -458,8 +473,9 @@ read_back_page(uzswap *sys, size_t target_idx)
     munmap(ptr, sys->page_size());
 
     // 5. 调整元数据
-    sys->set_udata_ua_size(sys->contains_va(target_udata._va_start), -1);
-    sys->set_entry(sys->find_entry_by_va(target_udata._va_start), NULL, -1, ENTRY_FREE);
+    sys->set_udata_ua_size(target_idx, -1);
+    sys->set_udata_state(target_idx, UDATA_USING);
+    sys->set_entry(target_entry_idx, NULL, -1, ENTRY_FREE);
     sys->update_using_pages();
 
 #ifdef DEBUG
@@ -558,6 +574,8 @@ default_handler_thread(void *arg)
                 handle_error("handler->mmap");
 
             memset(page, 0, sys->page_size());
+            
+            sys->set_udata_state(target_idx, UDATA_USING);
         }
 
         uffdio_copy.src = (unsigned long) page;
@@ -565,8 +583,6 @@ default_handler_thread(void *arg)
         uffdio_copy.len = sys->page_size();
         uffdio_copy.mode = 0;
         uffdio_copy.copy = 0;
-
-        sys->set_udata_state(target_idx, UDATA_USING);
 
         if (ioctl(sys->uffd(), UFFDIO_COPY, &uffdio_copy) == -1)
             handle_error("ioctl-UFFDIO_COPY");
@@ -607,4 +623,19 @@ release_pa(void* start, size_t size)
 #endif
 
     return -1;
+}
+
+static void
+handler(int sig, siginfo_t *si, void *unused)
+{
+    fprintf(stderr, "Got SIGSEGV at address: %p\n", si->si_addr);
+    
+    int page_size = sysconf(_SC_PAGE_SIZE);
+    void * start = (void *)(((unsigned long)si->si_addr) & ~(page_size - 1));
+    int rv = mprotect(start, page_size, PROT_READ | PROT_WRITE);
+
+    if( rv != 0)
+        handle_error("mprotect failed");
+
+    exit(EXIT_FAILURE);
 }
