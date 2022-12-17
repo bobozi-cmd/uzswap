@@ -65,8 +65,6 @@ void free(void* ptr)
         fprintf(stderr, "[Test] free %p\n", ptr);
     }
 
-    // fprintf(stderr, "[SUM] all uzs memory is %ldB\n", all_uzs_mem);
-
 }
 
 

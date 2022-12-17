@@ -22,7 +22,7 @@
 uzswap::uzswap()
 {
     // init uzswap
-    // close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
+    close(open(UZSWAP, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
 
     // _page_nums = 0;
     _page_size = sysconf(_SC_PAGE_SIZE);
@@ -114,8 +114,8 @@ uzswap::find_entry_by_va(void *va)
     fprintf(stderr, "[Stub] not found va entry %p\n", va);
     
     fprintf(stderr, "=====================find_entry================\n");
-    print_va_pages();
-    print_ua_mappings();
+    // print_va_pages();
+    // print_ua_mappings();
 #endif
 
     return -1;
@@ -198,7 +198,7 @@ uzswap::uzs_malloc(size_t size)
     _va_pages.push_back(tmp);
 
     // 3. 注册range
-    register_range(_uffd, ptr, n * _page_size);
+    // register_range(_uffd, ptr, n * _page_size);
     
     // 4. 更新参数using_pages
     update_using_pages();
@@ -563,31 +563,51 @@ default_handler_thread(void *arg)
         {
             // UDATA_SWAP
             page = read_back_page(sys, target_idx);
+
+            uffdio_copy.src = (unsigned long) page;
+            uffdio_copy.dst = (unsigned long) sys->va_pages()[target_idx]._va_start;
+            uffdio_copy.len = sys->page_size();
+            uffdio_copy.mode = 0;
+            uffdio_copy.copy = 0;
+
+            if (ioctl(sys->uffd(), UFFDIO_COPY, &uffdio_copy) == -1)
+                handle_error("ioctl-UFFDIO_COPY");
+
+            munmap(page, sys->page_size());  // 释放buffer内存
         } else {
             // UDATA_UNUSED
 #ifdef DEBUG
            fprintf(stderr, "[Stub] this page haven't been used\n");
 #endif
-            page = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE,
-                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-            if (page == MAP_FAILED)
-                handle_error("handler->mmap");
+            // page = mmap(NULL, sys->page_size(), PROT_READ | PROT_WRITE,
+            //             MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            // if (page == MAP_FAILED)
+            //     handle_error("handler->mmap");
 
-            memset(page, 0, sys->page_size());
+            // memset(page, 0, sys->page_size());
+
+            struct uffdio_zeropage uffdio_zeropage;
+            uffdio_zeropage.range.start = (unsigned long) sys->va_pages()[target_idx]._va_start;
+            uffdio_zeropage.range.len = sys->page_size();
+            uffdio_zeropage.mode = 0;
+            uffdio_zeropage.zeropage = 0;
+
+            if (ioctl(sys->uffd(), UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
+                handle_error("ioctl-UFFDIO_ZEROPAGE");
             
             sys->set_udata_state(target_idx, UDATA_USING);
         }
 
-        uffdio_copy.src = (unsigned long) page;
-        uffdio_copy.dst = (unsigned long) sys->va_pages()[target_idx]._va_start;
-        uffdio_copy.len = sys->page_size();
-        uffdio_copy.mode = 0;
-        uffdio_copy.copy = 0;
+        // uffdio_copy.src = (unsigned long) page;
+        // uffdio_copy.dst = (unsigned long) sys->va_pages()[target_idx]._va_start;
+        // uffdio_copy.len = sys->page_size();
+        // uffdio_copy.mode = 0;
+        // uffdio_copy.copy = 0;
 
-        if (ioctl(sys->uffd(), UFFDIO_COPY, &uffdio_copy) == -1)
-            handle_error("ioctl-UFFDIO_COPY");
+        // if (ioctl(sys->uffd(), UFFDIO_COPY, &uffdio_copy) == -1)
+        //     handle_error("ioctl-UFFDIO_COPY");
 
-        munmap(page, sys->page_size());  // 释放buffer内存
+        // munmap(page, sys->page_size());  // 释放buffer内存
 
         sys->set_enable(ENABLE);
 
@@ -630,12 +650,12 @@ handler(int sig, siginfo_t *si, void *unused)
 {
     fprintf(stderr, "Got SIGSEGV at address: %p\n", si->si_addr);
     
-    int page_size = sysconf(_SC_PAGE_SIZE);
-    void * start = (void *)(((unsigned long)si->si_addr) & ~(page_size - 1));
-    int rv = mprotect(start, page_size, PROT_READ | PROT_WRITE);
+    // int page_size = sysconf(_SC_PAGE_SIZE);
+    // void * start = (void *)(((unsigned long)si->si_addr) & ~(page_size - 1));
+    // int rv = mprotect(start, page_size, PROT_READ | PROT_WRITE);
 
-    if( rv != 0)
-        handle_error("mprotect failed");
+    // if( rv != 0)
+    //     handle_error("mprotect failed");
 
     exit(EXIT_FAILURE);
 }
