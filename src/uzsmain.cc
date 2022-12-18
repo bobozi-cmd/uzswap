@@ -64,7 +64,7 @@ public:
 
 static inline void memory_summary()
 {
-    fprintf(stderr, "[SUMMARY]All memory used in uzsmalloc are %ldB\n", uzs_memory);
+    fprintf(stderr, "\033[0m\033[1;32m[SUMMARY]All memory used in uzsmalloc are %ldB\033[0m\n", uzs_memory);
 }
 
 static void init_uzswap_path()
@@ -156,7 +156,8 @@ void free(void* ptr)
     if (recursion_checker.is_recursive_call())
         return __libc_free(ptr);
 
-    __libc_free(ptr);
+    uzs_free(ptr);
+    // __libc_free(ptr);
 }
 
 #else

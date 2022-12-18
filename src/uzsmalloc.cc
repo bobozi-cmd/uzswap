@@ -25,29 +25,14 @@
 /* ----------- File Global Variables ----------------------------- */
 /* Config */
 static int uzs_malloc_inited = UZS_FALSE;
+static char *uzswap_path;
 
 /* Runtime */
 static long uzs_page_size = 0;
 static long uzs_uffd = 0;
 static pthread_t uzs_thr;
 
-/**
- * every entry is a memory page
- * va_start   : page start address
- * alloc_size : size user malloced for
- * pa_start   : page start address which is stored in uzswap
- * pa_size    : page compressed size
-*/
-struct uzs_entry
-{
-    void *va_start = nullptr;
-    size_t alloc_size = 0;
-    size_t pa_start = 0;
-    size_t pa_size = 0;
-
-};
-
-static std::unordered_map<void*, uzs_entry>* uzs_page_table = nullptr;
+static uzs_list *uzs_page_list = nullptr; 
 
 /* ----------- Local Functions ----------------------------------- */
 
@@ -113,14 +98,22 @@ release_pa(void* start, size_t size)
 }
 
 /* ----------- Global Functions ---------------------------------- */
-void uzs_malloc_init(const char *uzswap_path)
+void uzs_malloc_init(char *path)
 {
     // 初始化uzswap
-    close(open(uzswap_path, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO));
-    
+    int fd = open(path, O_RDWR | O_CREAT | O_TRUNC , S_IRWXU | S_IRWXG | S_IRWXO);
+    if(fd==-1)
+        handle_error("open file error");
+    close(fd);
+
     // 初始化参数
+    uzswap_path = path;
     uzs_page_size = sysconf(_SC_PAGE_SIZE);
     uzs_uffd = register_uffd();
+    
+    uzs_page_list = (uzs_list *)malloc(sizeof(uzs_list));
+    uzs_page_list->head = nullptr;
+    uzs_page_list->node_nums = 0;
 
     // 开启handler, TODO 传哪些参数，共享内存
     int s = pthread_create(&uzs_thr, NULL, default_handler_thread, (void *)uzs_uffd);
@@ -148,8 +141,164 @@ void uzs_malloc_cleanup()
 
 void* uzs_malloc(size_t size)
 {
-    if (uzs_malloc_inited == UZS_FALSE || size == 0)
+    if (uzs_malloc_inited == UZS_FALSE || size <= 0)
         return malloc(size);
     
-    return malloc(size);
+    /* allocate n page */
+    void *ptr = nullptr;
+    int n = size / uzs_page_size;
+
+    if (n * uzs_page_size < size)
+        n += 1;
+    
+    // 申请内存
+    // ptr = mmap(NULL, n*uzs_page_size, \
+    //         PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ptr = malloc(size);
+    
+    // 把申请的内存信息保存到pagelist中
+    for (int i=0; i < n; i++)
+    {
+        uzs_entry new_entry = {
+            .va_start = ptr + i*uzs_page_size,
+            .alloc_size = size,
+            .pa_start = 0,
+            .pa_size = 0,
+            .state = UDATA_UNUSED
+        };
+
+        uzs_insert(uzs_page_list, new_entry);
+    }
+
+    // 向uffd注册range
+    return ptr;
+}
+
+void uzs_free(void* ptr)
+{
+    // 在pagetable里面找到对应的entry
+    uzs_entry *target = uzs_find_by_va(uzs_page_list, ptr);
+    if (target == nullptr)
+    {
+        // 没有找到就使用原生的free
+        free(ptr);
+        return;
+    }
+    void *target_va = target->va_start;
+    ssize_t len = target->alloc_size;
+    size_t n = 0;
+    
+    // 解除uffd的监听
+
+    // 修改pagelist
+    while (len > 0)
+    {
+        if (uzs_delete_by_va(uzs_page_list, target_va) == UZS_FALSE)
+            handle_error("free error at uzs_delete_by_va");
+        target_va = target_va + uzs_page_size;
+        len -= uzs_page_size;
+        n += 1;
+    }
+
+    // 使用munmap解映射
+    // munmap(ptr, n*uzs_page_size);
+    // free(ptr);
+
+}
+
+/* ----------- Local Function Prototypes ------------------------ */
+
+void uzs_insert(uzs_list *page_list, uzs_entry data)
+{
+    // 创建新的node
+    uzs_list_node *new_node = (uzs_list_node *)malloc(sizeof(uzs_list_node));
+    new_node->data = data;
+    new_node->next = nullptr;
+
+    // 尾插法
+    if (page_list->node_nums == 0)
+    {
+        page_list->head = new_node;
+    } 
+    else 
+    {
+        uzs_list_node* tmp = page_list->head;
+        for (int i = 1; i < page_list->node_nums; i++)
+        {
+            tmp = tmp->next;
+        }
+        if (tmp == nullptr || tmp->next != nullptr)
+            handle_error("uzs_list node_nums error");
+        
+        tmp->next = new_node;
+    }
+
+    page_list->node_nums += 1;
+}
+
+int uzs_delete_by_va(uzs_list *page_list, void* va_start)
+{
+    if (page_list->node_nums == 0)
+        return UZS_FALSE;
+    
+    uzs_list_node *target=nullptr, *target_pre=nullptr;
+
+    if (page_list->head->data.va_start == va_start)
+    {
+        // 需要删除的data就在开头
+        target = page_list->head;
+        page_list->head = target->next;
+    }
+    else
+    {
+        target_pre = page_list->head;
+        while(target_pre->next != nullptr)
+        {
+            if (target_pre->next->data.va_start == va_start)
+            {
+                target = target_pre->next;
+                target_pre->next = target->next;
+                break;
+            }
+            target_pre = target_pre->next;
+        }
+        if (target == nullptr)
+            return UZS_FALSE;
+    }
+
+    free(target);
+    page_list->node_nums -= 1;
+    return UZS_TRUE;
+}
+
+uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start)
+{
+    uzs_list_node *tmp = page_list->head;
+
+    while(tmp != nullptr)
+    {
+        if (tmp->data.va_start == va_start)
+            return &(tmp->data);
+        tmp = tmp->next;
+    }
+
+    return nullptr;
+}
+
+void uzs_update_by_va(uzs_list *page_list, void* va_start, uzs_entry new_data)
+{
+
+}
+
+void show_list(const uzs_list *page_list)
+{
+    fprintf(stderr, "PAGE LIST(%ld nodes):\n", page_list->node_nums);
+    fprintf(stderr, "va_start\t\talloc_size\tpa_start\tpa_size\tstate\n", page_list->node_nums);
+    uzs_list_node *tmp = page_list->head;
+    while (tmp != nullptr)
+    {
+        fprintf(stderr, "%p\t%ld\t%ld\t%ld\t%d\n", tmp->data.va_start, \
+            tmp->data.alloc_size, tmp->data.pa_start, tmp->data.pa_size, tmp->data.state);
+        tmp = tmp->next;
+    }
 }
