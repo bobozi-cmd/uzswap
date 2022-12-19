@@ -160,6 +160,21 @@ void free(void* ptr)
     // __libc_free(ptr);
 }
 
+extern "C" 
+void *realloc(void* ptr, size_t size)
+{
+    uzs_recursion_checker recursion_checker;
+    if (recursion_checker.is_recursive_call())
+        return __libc_realloc(ptr, size);
+    
+    if (uzs_enable_malloc == UZS_FALSE)
+        return __libc_realloc(ptr, size);
+
+    void *newptr;
+    newptr = uzs_realloc(ptr, size);
+    return newptr;
+}
+
 #else
     #warning "Unsupported platform"
 #endif

@@ -23,7 +23,8 @@
 
 /**
  * every entry is a virtual memory page
- * va_start   : page start address
+ * va_start   : alloced page start address
+ * page_addr  : actual page address
  * alloc_size : size user malloced for
  * pa_start   : page start address which is stored in uzswap
  * pa_size    : page compressed size
@@ -32,6 +33,12 @@ typedef struct uzs_entry
 {
     void *va_start = nullptr;
     size_t alloc_size = 0;
+    void *sys_start = nullptr;
+    size_t sys_size = 0;
+
+    void *page_addr = nullptr;
+    
+
     size_t pa_start = 0;
     size_t pa_size = 0;
     int state = UDATA_UNUSED;

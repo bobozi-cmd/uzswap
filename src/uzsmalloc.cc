@@ -16,6 +16,8 @@
 #include <sys/ioctl.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
+#include <assert.h>
 #include <poll.h>
 #include <zlib.h>
 
@@ -36,8 +38,7 @@ static uzs_list *uzs_page_list = nullptr;
 
 /* ----------- Local Functions ----------------------------------- */
 
-static long
-register_uffd()
+static long register_uffd()
 {
     long uffd;      // userfaultfd file descriptor
     struct uffdio_api uffdio_api;
@@ -53,8 +54,88 @@ register_uffd()
     return uffd;
 }
 
+static void register_range(long uffd, void *start, size_t len)
+{
+    struct uffdio_register uffdio_register;
+
+    uffdio_register.range.start = (unsigned long)start;
+    uffdio_register.range.len = len;
+    uffdio_register.mode = UFFDIO_REGISTER_MODE_MISSING;   
+    fprintf(stderr, "[-] reg %p\n", start);
+
+    if (ioctl(uffd, UFFDIO_REGISTER, &uffdio_register) == -1)
+        handle_error("ioctl-UFFDIO_REGISTER");
+}
+
+static void unregister_range(long uffd, void *start, size_t len)
+{
+    uffdio_range uffdio_range;
+
+    uffdio_range.start = (unsigned long) start;
+    uffdio_range.len = len;
+    if (ioctl(uffd, UFFDIO_UNREGISTER, &uffdio_range) == -1)
+        handle_error("ioctl-UFFDIO_UNREGISTER");    
+}
+
 static void * default_handler_thread(void *arg)
 {
+    static struct uffd_msg msg;
+
+    ssize_t nread;
+    unsigned long long trigger_addr;
+    unsigned long long target_page_start;
+
+    for(;;) {
+        uzs_entry *new_data;
+
+        struct pollfd pollfd;
+        int nready;
+        pollfd.fd = uzs_uffd;
+        pollfd.events = POLLIN;
+        
+        nready = poll(&pollfd, 1, -1);
+        if (nready == -1)
+            handle_error("poll");
+
+        nread = read(uzs_uffd, &msg, sizeof(msg));
+        if (nread == 0) {
+            fprintf(stderr, "EOF on userfaultfd!\n");
+            exit(EXIT_FAILURE);
+        }
+
+        if (nread == -1)
+            handle_error("default_handler_thread at nread");
+        
+        switch (msg.event)
+        {
+        case UFFD_EVENT_PAGEFAULT:
+        {
+            struct uffdio_zeropage uffdio_zeropage;
+
+            trigger_addr = msg.arg.pagefault.address;
+            target_page_start = ((unsigned long)trigger_addr) & ~(uzs_page_size - 1);
+            
+            uffdio_zeropage.range.start = target_page_start;
+            uffdio_zeropage.range.len = uzs_page_size;
+            uffdio_zeropage.mode = 0;
+            uffdio_zeropage.zeropage = 0;
+
+            if (ioctl(uzs_uffd, UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
+                handle_error("ioctl-UFFDIO_ZEROPAGE");
+
+            new_data = uzs_find_by_va(uzs_page_list, (void *)target_page_start);
+            new_data->state = UDATA_USING;
+            uzs_update_by_va(uzs_page_list, (void *)target_page_start, *new_data);
+        }break;
+        default:
+        {
+            handle_error("Unexpected event on userfaultfd");
+        }break;
+        }
+
+
+    }
+
     return NULL;
 }
 
@@ -66,8 +147,7 @@ static void sig_handler(int sig, siginfo_t *si, void *unused)
     exit(EXIT_FAILURE);
 }
 
-static int
-release_pa(void* start, size_t size)
+static int release_pa(void* start, size_t size)
 {   
     // return 0 if successfully release,  else failed
     int ret;
@@ -95,6 +175,21 @@ release_pa(void* start, size_t size)
 #endif
 
     return -1;
+}
+
+/**
+ * apply for 3000B memory, and page_size is 4096B return 1*page_size = 4096
+ * apply for 3000B memory, and page_size is 4096B return 2*page_size = 8192
+ * 
+ */
+static inline size_t uzs_round_up(size_t num_to_round, size_t multiple)
+{
+    if (multiple == 0) return num_to_round;
+
+    int remainder = num_to_round % multiple;
+    if (remainder == 0) return num_to_round;
+
+    return (num_to_round + multiple - remainder);
 }
 
 /* ----------- Global Functions ---------------------------------- */
@@ -139,6 +234,15 @@ void uzs_malloc_cleanup()
     uzs_malloc_inited = UZS_FALSE;
 }
 
+/**
+ *      |<------------- N pages ------------->|
+ *      | - - - - - - - - - ------------------|
+ *      |   (pad to page)   | User Allocation |
+ *      | - - - - - - - - - ------------------|
+ *      ^                   ^
+ *      |                   |
+ *   sys_ptr               ptr
+ */
 void* uzs_malloc(size_t size)
 {
     if (uzs_malloc_inited == UZS_FALSE || size <= 0)
@@ -146,22 +250,33 @@ void* uzs_malloc(size_t size)
     
     /* allocate n page */
     void *ptr = nullptr;
-    int n = size / uzs_page_size;
+    void *sys_ptr = nullptr;
+    // int n = size / uzs_page_size;
 
-    if (n * uzs_page_size < size)
-        n += 1;
-    
-    // 申请内存
+    // if (n * uzs_page_size < size)
+    //     n += 1;
+    size_t sys_size = uzs_round_up(size, uzs_page_size);
+
+    // 申请内存，使用mmap会报错
     // ptr = mmap(NULL, n*uzs_page_size, \
     //         PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    ptr = malloc(size);
+    int rv = posix_memalign(&sys_ptr, uzs_page_size, sys_size);
+    assert(sys_ptr != nullptr);
+    assert(rv == 0);
+    // ptr = malloc(n*uzs_page_size);
+    ptr = sys_ptr + (sys_size - size);
     
     // 把申请的内存信息保存到pagelist中
-    for (int i=0; i < n; i++)
+    for (int i=0; i < sys_size / uzs_page_size; i++)
     {
         uzs_entry new_entry = {
-            .va_start = ptr + i*uzs_page_size,
+            .va_start = ptr,
             .alloc_size = size,
+            .sys_start = sys_ptr,
+            .sys_size = sys_size,
+
+            .page_addr = sys_ptr + i*uzs_page_size,
+            
             .pa_start = 0,
             .pa_size = 0,
             .state = UDATA_UNUSED
@@ -171,6 +286,9 @@ void* uzs_malloc(size_t size)
     }
 
     // 向uffd注册range
+    // register_range(uzs_uffd, sys_ptr, sys_size);
+    
+    fprintf(stderr, "[+] user_ptr=%p, sys_ptr=%p\n", ptr, sys_ptr);
     return ptr;
 }
 
@@ -184,25 +302,65 @@ void uzs_free(void* ptr)
         free(ptr);
         return;
     }
+
     void *target_va = target->va_start;
+    void *sys_start = target->sys_start;
     ssize_t len = target->alloc_size;
-    size_t n = 0;
-    
-    // 解除uffd的监听
 
     // 修改pagelist
     while (len > 0)
     {
         if (uzs_delete_by_va(uzs_page_list, target_va) == UZS_FALSE)
             handle_error("free error at uzs_delete_by_va");
-        target_va = target_va + uzs_page_size;
         len -= uzs_page_size;
-        n += 1;
     }
 
-    // 使用munmap解映射
-    // munmap(ptr, n*uzs_page_size);
-    // free(ptr);
+    // 解除uffd的监听
+    unregister_range(uzs_uffd, sys_start, target->sys_size);
+
+    // 释放内存
+    // fprintf(stderr, "[+] free at %p\n", sys_start);
+    free(sys_start);
+}
+
+void* uzs_realloc(void* ptr, size_t size)
+{
+
+    if (ptr == nullptr)
+    {
+        return uzs_malloc(size);
+    }
+
+    if (size == 0)
+    {
+        uzs_free(ptr);
+        return nullptr;
+    }
+
+    uzs_entry *old_entry = uzs_find_by_va(uzs_page_list, ptr);
+    if (old_entry != nullptr)
+    {
+        // malloc新内存空间
+        void* new_ptr = uzs_malloc(size);
+        if (new_ptr != nullptr)
+        {
+            // copy内容到新地址空间
+            // size_t copy_size = std::min(size, old_entry->alloc_size);
+            size_t copy_size = size > old_entry->alloc_size ? old_entry->alloc_size : size;
+            memcpy(new_ptr, old_entry->va_start, copy_size);
+        }
+
+        // 释放原地址空间
+        uzs_free(ptr);
+
+        // fprintf(stderr, "[+] realloc new address at %p\n", new_ptr);
+        return new_ptr;
+    }
+    else
+    {
+        return realloc(ptr, size);
+    }
+
 
 }
 
@@ -287,7 +445,18 @@ uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start)
 
 void uzs_update_by_va(uzs_list *page_list, void* va_start, uzs_entry new_data)
 {
+    uzs_list_node *tmp = page_list->head;
 
+    while(tmp != nullptr)
+    {
+        if (tmp->data.va_start == va_start)
+            break;
+        tmp = tmp->next;
+    }
+    if (tmp == nullptr)
+        handle_error("update error: not found target va");
+    
+    tmp->data = new_data;
 }
 
 void show_list(const uzs_list *page_list)
