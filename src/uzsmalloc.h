@@ -37,7 +37,6 @@ typedef struct uzs_entry
     size_t sys_size = 0;
 
     void *page_addr = nullptr;
-    
 
     size_t pa_start = 0;
     size_t pa_size = 0;
@@ -54,7 +53,7 @@ void* uzs_realloc(void *ptr, size_t size);
 
 /* ----------- Local Function Prototypes ------------------------ */
 typedef struct uzs_list_node{
-    uzs_entry data;
+    uzs_entry *data;
     uzs_list_node *next;
 }uzs_list_node;
 
@@ -63,8 +62,10 @@ typedef struct uzs_list{
     size_t node_nums=0;
 }uzs_list;
 
-void uzs_insert(uzs_list *page_list, uzs_entry data);
+uzs_list* uzs_list_init();
+void uzs_insert(uzs_list *page_list, uzs_entry *data);
 int uzs_delete_by_va(uzs_list *page_list, void* va_start);
-uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start);
-void uzs_update_by_va(uzs_list *page_list, void* va_start, uzs_entry new_data);
+uzs_entry *uzs_find_by_page_addr(const uzs_list *page_list, void* page_addr);
+
+void uzs_update_by_va(uzs_list *page_list, void* va_start, uzs_entry *new_data);
 void show_list(const uzs_list *page_list);

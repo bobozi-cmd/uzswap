@@ -1,0 +1,4 @@
+Got SIGSEGV at address: 0x20, code: 1 errno: 0
+mprotect failed to set RW with -1. errno: 12
+resume_with_mprotect_rw
+[0m[1;32m[SUMMARY]All memory used in uzsmalloc are 0KB[0m

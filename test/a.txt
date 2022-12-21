@@ -1,0 +1,39 @@
+\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
+        fault_handler_thread():
+            poll() returns: nready = 1; POLLIN = 1; POLLERR = 0
+            UFFD_EVENT_PAGEFAULT event: flags = 0; address = 7f611763e000
+                (uffdio_copy.copy returned 4096)
+        Read address 0x7f611763e00f in main(): A
+        Read address 0x7f611763e40f in main(): A
+        Read address 0x7f611763e80f in main(): A
+        Read address 0x7f611763ec0f in main(): A
+        zwb@ubuntu:~/Documents/Proj_uzswap/uzswap/test$ sudo ./uffd 3
+        Address returned by mmap() = 0x7f78bf6cf000
+
+        fault_handler_thread():
+            poll() returns: nready = 1; POLLIN = 1; POLLERR = 0
+            UFFD_EVENT_PAGEFAULT event: flags = 0; address = 7f78bf6cf000
+                (uffdio_copy.copy returned 4096)
+        Read address 0x7f78bf6cf00f in main(): A
+        Read address 0x7f78bf6cf40f in main(): A
+        Read address 0x7f78bf6cf80f in main(): A
+        Read address 0x7f78bf6cfc0f in main(): A
+
+        fault_handler_thread():
+            poll() returns: nready = 1; POLLIN = 1; POLLERR = 0
+            UFFD_EVENT_PAGEFAULT event: flags = 0; address = 7f78bf6d0000
+                (uffdio_copy.copy returned 4096)
+        Read address 0x7f78bf6d000f in main(): B
+        Read address 0x7f78bf6d040f in main(): B
+        Read address 0x7f78bf6d080f in main(): B
+        Read address 0x7f78bf6d0c0f in main(): B
+
+        fault_handler_thread():
+            poll() returns: nready = 1; POLLIN = 1; POLLERR = 0
+            UFFD_EVENT_PAGEFAULT event: flags = 0; address = 7f78bf6d1000
+                (uffdio_copy.copy returned 4096)
+        Read address 0x7f78bf6d100f in main(): C
+        Read address 0x7f78bf6d140f in main(): C
+        Read address 0x7f78bf6d180f in main(): C
+        Read address 0x7f78bf6d1c0f in main(): C
+\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
