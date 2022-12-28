@@ -328,6 +328,7 @@ void* uzs_malloc(size_t size)
         ((char *)page_addr)[0] = ' ';
         init_entry(new_entry, ptr, size, sys_ptr, sys_size, page_addr, 0, 0, UDATA_UNUSED);
         uzs_insert(uzs_page_list, new_entry);
+        // release_pa(page_addr, uzs_page_size);
     }
 
     // 向uffd注册range

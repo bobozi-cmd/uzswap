@@ -143,7 +143,7 @@ void *malloc(size_t size)
 
     void *ptr;
     ptr = uzs_malloc(size);
-    fprintf(stderr, "[-]malloc at %p for %ld content is %c\n", ptr, size, ((char *)ptr)[0]);
+    // fprintf(stderr, "[-]malloc at %p for %ld content is %c\n", ptr, size, ((char *)ptr)[0]);
 
     uzs_memory += size;
 
