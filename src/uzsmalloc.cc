@@ -236,11 +236,11 @@ static void * default_handler_thread(void *arg)
             if (ioctl(uzs_uffd, UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
                 handle_error("ioctl-UFFDIO_ZEROPAGE");
 
-            // new_data = uzs_find_by_va(uzs_page_list, (void *));
-            // if (new_data != nullptr){
-            //     new_data->state = UDATA_USING;
-            //     uzs_update_by_va(uzs_page_list, (void *), *new_data);
-            // }
+            new_data = uzs_find_by_page_addr(uzs_page_list, (void *)target_page_start);
+            if (new_data != nullptr){
+                new_data->state = UDATA_USING;
+                // uzs_update_by_page_addr(uzs_page_list, (void *)target_page_start, new_data);
+            }
             // fprintf(stderr, "[+] UFFD_EVENT_PAGEFAULT at %p\n", trigger_addr);
         }break;
         default:
@@ -324,14 +324,16 @@ void* uzs_malloc(size_t size)
     for (int i=0; i < sys_size / uzs_page_size; i++)
     {
         uzs_entry *new_entry = (uzs_entry *)malloc(sizeof(uzs_entry));
-        init_entry(new_entry, ptr, size, sys_ptr, sys_size, sys_ptr+i*uzs_page_size, 0, 0, UDATA_UNUSED);
+        void *page_addr = sys_ptr + i * uzs_page_size;
+        ((char *)page_addr)[0] = ' ';
+        init_entry(new_entry, ptr, size, sys_ptr, sys_size, page_addr, 0, 0, UDATA_UNUSED);
         uzs_insert(uzs_page_list, new_entry);
     }
 
     // 向uffd注册range
     register_range(uzs_uffd, sys_ptr, sys_size);
     
-    // fprintf(stderr, "[+] sys_ptr=%p, user_ptr=%p, size=%ld\n", sys_ptr, ptr, size);
+    // fprintf(stderr, "[+] sys_ptr=%p, sys_size=%ld, user_ptr=%p, size=%ld\n", sys_ptr, sys_size, ptr, size);
     return ptr;
 }
 
@@ -383,7 +385,7 @@ void* uzs_realloc(void* ptr, size_t size)
         return nullptr;
     }
 
-    uzs_entry *old_entry = uzs_find_by_page_addr(uzs_page_list, ptr);
+    uzs_entry *old_entry = uzs_find_by_va(uzs_page_list, ptr);
     if (old_entry != nullptr)
     {
         // malloc新内存空间
@@ -488,21 +490,39 @@ uzs_entry *uzs_find_by_page_addr(const uzs_list *page_list, void* page_addr)
     return nullptr;
 }
 
-// BigBug this func can find more one entry
-void uzs_update_by_va(uzs_list *page_list, void* va_start, uzs_entry new_data)
+// arbitrary
+uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start)
 {
-    // uzs_list_node *tmp = page_list->head;
+    if (va_start == nullptr || page_list == nullptr || page_list->node_nums == 0)
+        return nullptr;
 
-    // while(tmp != nullptr)
-    // {
-    //     if (tmp->data.va_start == va_start)
-    //         break;
-    //     tmp = tmp->next;
-    // }
-    // if (tmp == nullptr)
-    //     handle_error("update error: not found target va");
+    uzs_list_node *tmp = page_list->head->next;
+
+    while(tmp != nullptr)
+    {
+        if (tmp->data->va_start == va_start)
+            return tmp->data;
+        tmp = tmp->next;
+    }
+
+    return nullptr;
+}
+
+// BigBug this func can find more one entry
+void uzs_update_by_page_addr(uzs_list *page_list, void* page_addr, uzs_entry *new_data)
+{
+//     uzs_list_node *tmp = page_list->head->next;
+
+//     while(tmp != nullptr)
+//     {
+//         if (tmp->data->page_addr == page_addr)
+//             break;
+//         tmp = tmp->next;
+//     }
+//     if (tmp == nullptr)
+//         handle_error("update error: not found target va");
     
-    // tmp->data = new_data;
+//     tmp->data = new_data;
 }
 
 void show_list(const uzs_list *page_list)
@@ -514,14 +534,16 @@ void show_list(const uzs_list *page_list)
     uzs_list_node *tmp = page_list->head->next;
     fprintf(stderr, "[================================================]\n");
 
+    int idx = 1;
     while (tmp != nullptr)
     {
-        fprintf(stderr, "[%p] state=%d\n", tmp->data->page_addr, tmp->data->state);
+        fprintf(stderr, "(%4d)[%p] state=%d\n", idx, tmp->data->page_addr, tmp->data->state);
         fprintf(stderr, "      va_start (size=%10ld):%p\n", tmp->data->alloc_size, tmp->data->va_start);
         fprintf(stderr, "      sys_start(size=%10ld):%p\n", tmp->data->sys_size, tmp->data->sys_start);
         fprintf(stderr, "      pa_start (size=%10ld):%ld\n", tmp->data->pa_size, tmp->data->pa_start);
         fprintf(stderr, "------------------------------------------------\n");   
         tmp = tmp->next;
+        idx++;
     }
     fprintf(stderr, "[================================================]\n");
 

@@ -1,71 +1,104 @@
-// #include <stdio.h>
-// #include <stdlib.h>
-
-
-// int main()
-// {
-    // int len = 4000 * 5;
-    // char *p = (char *)malloc(len);
-    // printf("malloc for %p\n", p);
-    // int l = 0xf;
-    // while(l < len)
-    // {
-    //     char c = p[l];
-    //     printf("Read address %p in main(): ", p + l);
-    //     printf("%c\n", c);
-    //     l += 1024;
-    // }
-
-
-
-//     return 0;
-// }
-
-/*
- 程序功能：分别按照字符，行标识读取文本文件
-
- */
-
-// 一、按照字符读取文本文件
+//打开文件，读取文件的内容
+ 
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+ 
 int fileHang(FILE *fp);
 
-int main(int argc, char *argv[])
+int main()
 {
-   
-    char *f1 = argv[1];         //  后台参数
-    FILE *fp1 = fopen(f1, "r"); // 创建文件指针及打开文本文件
-
-    if (fp1 == NULL)
+    FILE *fd = fopen("/home/zwb/Documents/Proj_uzswap/uzswap/test/a.txt", "rw+");
+    if (fd == NULL)
     {
-        printf("文件 %s 打开时发生错误\n", f1);
+        printf("文件打开时发生错误\n");
         return -1;
     }
 
-    fileHang(fp1); // 调用自定义函数
-    fclose(fp1); // 关闭文件指针
-    return 0;
-}
+    fileHang(fd);
 
+    fclose(fd);
+
+    // int fd_2 = open("/home/zwb/Documents/Proj_uzswap/uzswap/test/a.txt", O_RDWR);
+    // char ch[1];
+    // int lines = 1;
+
+    // while (read(fd_2, ch, 1) != 0)
+    // {
+    //     if (ch[0] == '\n')
+    //         lines += 1;
+    // }
+    // printf("%d lines\n", lines);
+
+}
 
 // 创建子函数
 int fileHang(FILE *fp1)
 {
 
     int lines = 1;
-    char ch;
-    while ((ch = fgetc(fp1)) != EOF)// 读取到文件末尾或读取失败时返回 EOF
+    char ch[1] = {' '};
+
+    printf("A STUB 1\n");
+
+    // void *p = malloc(4096);
+
+    // ((char *)p)[0] = 'A';
+    // printf("->%c\n", ((char *)p)[0]);
+
+    while (fread(ch, sizeof(char), 1, fp1) != 0)// 读取到文件末尾或读取失败时返回 EOF
     { 
         
-        if (ch == '\n')
+        if (((char *) ch)[0] == '\n')
         {
             lines++;
         }
-        // putchar(ch);
-        printf("%c", ch);
     }
 
-    printf("\n 一共 %d 行\n",lines);
+    printf("A STUB 2\n");
+    
+    int ert = ferror(fp1);
+    printf("ert=%d\n", ert);
+    if(ert){
+        puts("读取出错");
+    }else{
+        puts("读取成功");
+    }
+
+    printf("一共 %d 行\n", lines);
     return 1;
 }
 
+// #include <stdio.h>
+// #include <stdlib.h>
+ 
+// int main(void)
+// {
+//     int is_ok = EXIT_FAILURE;
+//     const char* fname = "/tmp/unique_name.txt"; // or tmpnam(NULL);
+//     FILE* fp = fopen(fname, "w+");
+//     if(!fp) {
+//         perror("File opening failed");
+//         return is_ok;
+//     }
+//     fputs("Hello, world!\n", fp);
+//     rewind(fp);
+ 
+//     int c; // note: int, not char, required to handle EOF
+//     while ((c = fgetc(fp)) != EOF) { // standard C I/O file reading loop
+//        putchar(c);
+//     }
+ 
+//     if (ferror(fp)) {
+//         puts("I/O error when reading");
+//     } else if (feof(fp)) {
+//         puts("End of file reached successfully");
+//         is_ok = EXIT_SUCCESS;
+//     }
+ 
+//     fclose(fp);
+//     remove(fname);
+//     return is_ok;
+// }

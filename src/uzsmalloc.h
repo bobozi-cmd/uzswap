@@ -66,6 +66,7 @@ uzs_list* uzs_list_init();
 void uzs_insert(uzs_list *page_list, uzs_entry *data);
 int uzs_delete_by_va(uzs_list *page_list, void* va_start);
 uzs_entry *uzs_find_by_page_addr(const uzs_list *page_list, void* page_addr);
+uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start);
 
-void uzs_update_by_va(uzs_list *page_list, void* va_start, uzs_entry *new_data);
+// void uzs_update_by_page_addr(uzs_list *page_list, void* page_addr, uzs_entry *new_data);
 void show_list(const uzs_list *page_list);
