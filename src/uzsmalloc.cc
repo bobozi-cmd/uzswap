@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <inttypes.h>
 #include <sys/types.h>
+#include <vector>
 #include <sys/mman.h>
 #include <stdlib.h>
 #include <pthread.h>
@@ -36,7 +37,8 @@ static long uzs_page_size = 0;
 static long uzs_uffd = 0;
 static pthread_t uzs_thr;
 
-static uzs_list *uzs_page_list = nullptr; 
+static uzs_list *uzs_page_list = nullptr;
+static std::vector<file_entry *> *file_page_list = nullptr;
 
 /* ----------- Local Functions ----------------------------------- */
 
@@ -45,7 +47,7 @@ static long register_uffd()
     long uffd;      // userfaultfd file descriptor
     struct uffdio_api uffdio_api;
 
-    uffd = syscall(__NR_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
+    uffd = syscall(__NR_userfaultfd, O_CLOEXEC | O_NONBLOCK );
     if (uffd == -1)
         handle_error("userfaultfd");
     uffdio_api.api = UFFD_API;
@@ -125,6 +127,29 @@ static void init_entry(uzs_entry *new_entry, void *va_start, size_t alloc_size,
     new_entry->state = state;
 }
 
+static void init_file_entry(file_entry *new_entry, void *page_addr, size_t pa_start, int state)
+{
+    new_entry->page_addr = page_addr;
+    new_entry->pa_start = pa_start;
+    new_entry->state = state;
+}
+
+void free_file_entry(std::vector<file_entry *> *file_page_list, void* target_addr)
+{
+    if (file_page_list == nullptr)
+        return;
+
+    for(int i = 0; i < file_page_list->size(); i++)
+    {
+        if (file_page_list->at(i)->page_addr == target_addr)
+        {
+            file_page_list->at(i)->state = ENTRY_FREE;
+            file_page_list->at(i)->page_addr = nullptr;
+            break;
+        }
+    }
+}
+
 /**
  * apply for 3000B memory, and page_size is 4096B return 1*page_size = 4096
  * apply for 3000B memory, and page_size is 4096B return 2*page_size = 8192
@@ -138,6 +163,226 @@ static inline size_t uzs_round_up(size_t num_to_round, size_t multiple)
     if (remainder == 0) return num_to_round;
 
     return (num_to_round + multiple - remainder);
+}
+
+static void
+write_uzswap(uzs_list *page_list, void *page_addr)
+{
+    // 1. 压缩数据
+    size_t compress_size = uzs_page_size;
+    unsigned char compress_buf[uzs_page_size];
+    // compress(compress_buf, &compress_size, (unsigned char *)(page_addr), uzs_page_size);
+
+    uzs_entry *target_page_entry = uzs_find_by_page_addr(page_list, page_addr);
+    if (target_page_entry == nullptr)
+        handle_error("write uzswap error");
+    
+    // 2. 写入页面内存
+    void *ptr = page_addr;
+    size_t size = compress_size;
+    int uzsfd;
+    long offset_l = -1;
+
+    // 3. 打开UZSWAP
+    uzsfd = open(uzswap_path, O_RDWR);
+    if (uzsfd == -1)
+        handle_error("open file error");
+
+    // 4.在mapping里面找到可以使用的block 或者 使用新开辟的空间
+    if (file_page_list == nullptr)
+        handle_error("file page list not init!");
+
+    for(int i = 0; i < file_page_list->size(); i++){
+        if (file_page_list->at(i)->state == ENTRY_FREE){
+            offset_l = file_page_list->at(i)->pa_start;
+            file_page_list->at(i)->page_addr = page_addr;
+            file_page_list->at(i)->state = ENTRY_USING;
+            break;
+        }
+    }
+
+    if (offset_l < 0){
+        // 需要开辟新的空间了
+        off_t currpos = lseek(uzsfd, 0, SEEK_END);
+
+        if (currpos == -1)
+            handle_error("write_uzswap->lseek");
+        file_entry *new_region = (file_entry *)__libc_malloc(sizeof(file_entry));
+        init_file_entry(new_region, page_addr, currpos, ENTRY_USING);
+        fprintf(stderr, "1d!\n");
+        file_page_list->push_back(new_region);
+        fprintf(stderr, "1d!\n");
+    }else {
+        off_t currpos = lseek(uzsfd, offset_l, SEEK_SET);
+        if (currpos == -1)
+            handle_error("write_uzswap->lseek");
+    }
+    
+    
+    // 5. 写入内容，不够page_size的整数倍补齐
+    size_t s = write(uzsfd, ptr, size);
+    if (s < uzs_page_size){
+        char buf[uzs_page_size - s] = {' '};
+        s += write(uzsfd, buf, uzs_page_size - s);
+    }
+
+    if (s != uzs_page_size){
+        if (s == -1)
+            handle_error("write_uzswap->write");
+        
+        handle_error("write_uzswap->partial write");
+    }
+
+    close(uzsfd);
+
+    // 5. 释放内存
+    if (release_pa(target_page_entry->page_addr, uzs_page_size) != 0)
+        handle_error("write_uzswap->release_memory");
+
+}
+
+// static void
+// write_uzswap(uzs_list *page_list, void *page_addr)
+// {
+//     // 1. 压缩数据
+//     size_t compress_size = uzs_page_size;
+//     unsigned char compress_buf[uzs_page_size];
+//     // compress(compress_buf, &compress_size, (unsigned char *)(page_addr), uzs_page_size);
+
+//     uzs_entry *target_page_entry = uzs_find_by_page_addr(page_list, page_addr);
+//     if (target_page_entry == nullptr)
+//         handle_error("write uzswap error");
+
+//     // 2. 写入信息
+//     void *ptr;
+//     // ptr = compress_buf;
+//     ptr = page_addr;
+//     size_t n;
+//     int size = 1;
+
+//     FILE *uzswap_fd;
+//     struct stat uzswap_stat;
+//     size_t s;
+//     size_t file_size;
+
+//     // 3. 打开UZSWAP，并检查文件状态
+//     // int fd2 = open(uzswap_path, O_RDWR);
+//     fprintf(stderr, "1WP->%p+%s\n", page_addr, uzswap_path);
+
+//     uzswap_fd = fopen(uzswap_path, "r+");
+//     fprintf(stderr, "1WP->%p\n", page_addr);
+
+//     if (uzswap_fd == nullptr)
+//         handle_error("write_uzswap->fopen");
+
+//     fseek(uzswap_fd, 0, SEEK_END);
+
+//     file_size = ftell(uzswap_fd);
+
+//     if (file_size == -1)
+//         handle_error("write_uzswap->ftell");    
+                
+//     fprintf(stderr, "WP->%p\n", page_addr);
+
+//     // 2.在mapping里面找到可以使用的block 或者 使用新开辟的空间
+//     long offset = -1;
+//     int i;
+//     for(i = 0; i < file_page_list->size(); i++){
+//         if (file_page_list->at(i)->state == ENTRY_FREE){
+//             offset = i * uzs_page_size;
+//             break;
+//         }
+//     }
+
+//     if (offset < 0){
+//         // 需要开辟新的空间了
+//         offset = file_size;
+//         file_entry *new_region = (file_entry *)malloc(sizeof(file_entry));
+//         init_file_entry(new_region, page_addr, offset, ENTRY_USING);
+//         file_page_list->push_back(new_region);
+//     }else {
+//         file_page_list->at(i)->page_addr = page_addr;
+//         file_page_list->at(i)->state = ENTRY_USING;
+//     }
+
+//     target_page_entry->pa_size = compress_size;
+//     target_page_entry->pa_start = offset;
+
+//     n = target_page_entry->pa_size;
+
+//     // 3. 定位文件的写入位置
+//     if (fseek(uzswap_fd, offset, SEEK_SET) != 0)
+//         handle_error("write_uzswap->fseek");
+
+//     // 4. 写入内容，不够page_size的整数倍补齐
+//     s = fwrite(ptr, size, n, uzswap_fd);
+//     if (size * n < uzs_page_size){
+//         char buf[uzs_page_size - size*n] = {' '};
+//         s += fwrite(buf, 1, uzs_page_size-size*n, uzswap_fd);
+//     }
+
+//     if (s != uzs_page_size){
+//         if (s == -1)
+//             handle_error("write_uzswap->write");
+        
+//         handle_error("write_uzswap->partial write");
+//     }
+
+//     fclose(uzswap_fd);
+
+//     // 5. 释放内存
+//     if (release_pa(target_page_entry->page_addr, uzs_page_size) != 0)
+//         handle_error("write_uzswap->release_memory");
+
+// }
+
+static void *
+read_back_page(uzs_list *page_list, void *page_addr)
+{
+    uzs_entry *target_page_entry = uzs_find_by_page_addr(page_list, page_addr);
+    void *ptr;
+    long offset = -1;
+
+    // 1. 找到该page在uzswap中的位置
+    file_entry *target_file_entry = nullptr;
+    for (int i = 0; i < file_page_list->size(); i++)
+    {
+        if (file_page_list->at(i)->page_addr == page_addr){
+            target_file_entry = file_page_list->at(i);
+            break;
+        }
+    }
+    if (target_file_entry == nullptr)
+        handle_error("read page back uzswap -> target_file_entry");
+    
+    offset = target_file_entry->pa_start;
+    if (offset < 0)
+        handle_error("read page back uzswap -> entry offset");
+
+    // 2. 打开文件，并把数据映射到内存中, mmap是以page size为单位的
+    int fd = open(uzswap_path, O_RDWR);
+    ptr = mmap(NULL, uzs_page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
+    if (ptr == MAP_FAILED)
+        handle_error("read back mmap");
+
+    // 3. 解压缩
+    size_t uncompress_size;
+    void *uncompress_ptr = malloc(uzs_page_size);
+    // uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, uzs_find_by_page_addr(uzs_page_list, page_addr)->pa_size);
+
+    // 4. 关闭文件
+    close(fd);
+    // munmap(ptr, uzs_page_size);
+
+    // 5. 调整元数据
+    uzs_find_by_page_addr(uzs_page_list, page_addr)->pa_size = 0;
+    uzs_find_by_page_addr(uzs_page_list, page_addr)->pa_start = 0;
+    target_file_entry->page_addr = nullptr;
+    target_file_entry->state = UDATA_UNUSED;
+
+    return ptr;
+    // return uncompress_ptr;
+
 }
 
 static inline void *get_page_start(void *addr)
@@ -189,14 +434,6 @@ static void * default_handler_thread(void *arg)
     unsigned long long trigger_addr;
     unsigned long long target_page_start;
 
-    void *page = mmap(NULL, uzs_page_size, PROT_READ | PROT_WRITE,
-            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    
-    if (page == MAP_FAILED)
-        handle_error("default_handler_thread mmap");
-            
-    memset(page, ' ', uzs_page_size);
-
     for(;;) {
         uzs_entry *new_data;
 
@@ -217,41 +454,77 @@ static void * default_handler_thread(void *arg)
 
         if (nread == -1)
             handle_error("default_handler_thread at nread");
-        
-        switch (msg.event)
-        {
-        case UFFD_EVENT_PAGEFAULT:
-        {
-            struct uffdio_zeropage uffdio_zeropage;
 
-            trigger_addr = msg.arg.pagefault.address;
-            // page_addr (Linux 5.13 before: trigger_addr != target_page_start)
-            target_page_start = (unsigned long long)get_page_start((void *)trigger_addr);
-            
-            uffdio_zeropage.range.start = target_page_start;
-            uffdio_zeropage.range.len = uzs_page_size;
-            uffdio_zeropage.mode = 0;
-            uffdio_zeropage.zeropage = 0;
+        // uzs_malloc_inited = UZS_FALSE;
 
-            if (ioctl(uzs_uffd, UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
-                handle_error("ioctl-UFFDIO_ZEROPAGE");
+        trigger_addr = msg.arg.pagefault.address;
+        // page_addr (Linux 5.13 before: trigger_addr != target_page_start)
+        target_page_start = (unsigned long long)get_page_start((void *)trigger_addr);
+
+        // 不管发生了什么event，都检查内存使用情况
+        // while (check_using_pages(uzs_page_list) >= 2){
+        //     // 需要先写入一个page，空出位置
+        //     // 选择第一个USING状态的page进行写入
+
+        //     uzs_list_node *tmp = uzs_page_list->head->next;
+        //     while (tmp != nullptr)
+        //     {
+        //         if (tmp->data->state == UDATA_USING && tmp->data->page_addr != (void *)target_page_start)
+        //             break;
+        //         tmp = tmp->next;
+        //     }
+        //     write_uzswap(uzs_page_list, tmp->data->page_addr);
+        //     uzs_find_by_page_addr(uzs_page_list, tmp->data->page_addr)->state = UDATA_SWAP;
+        // }
+        fprintf(stderr, "PF at %p\n", target_page_start);
+        if (msg.event == UFFD_EVENT_PAGEFAULT)
+        {
+            fprintf(stderr, "P->%p\n", (void *)target_page_start);
 
             new_data = uzs_find_by_page_addr(uzs_page_list, (void *)target_page_start);
-            if (new_data != nullptr){
-                new_data->state = UDATA_USING;
-                // uzs_update_by_page_addr(uzs_page_list, (void *)target_page_start, new_data);
+            if (new_data == nullptr){
+                handle_error("handler cannot found target page addr");
             }
-            // fprintf(stderr, "[+] UFFD_EVENT_PAGEFAULT at %p\n", trigger_addr);
-        }break;
-        default:
+            
+            if (new_data->state == UDATA_SWAP){
+                void *target_page = read_back_page(uzs_page_list, (void *)target_page_start);
+
+                if (target_page == nullptr)
+                    handle_error("handler read_back_page");
+
+                struct uffdio_copy uffdio_copy;
+                uffdio_copy.src = (unsigned long) target_page;
+                uffdio_copy.dst = target_page_start;
+                uffdio_copy.len = uzs_page_size;
+                uffdio_copy.mode = 0;
+                uffdio_copy.copy = 0;
+
+                if (ioctl(uzs_uffd, UFFDIO_COPY, &uffdio_copy) == -1)
+                    handle_error("ioctl-UFFDIO_COPY");
+                
+                munmap(target_page, uzs_page_size);  // 释放buffer内存
+
+            } else {
+                struct uffdio_zeropage uffdio_zeropage;
+
+                uffdio_zeropage.range.start = target_page_start;
+                uffdio_zeropage.range.len = uzs_page_size;
+                uffdio_zeropage.mode = 0;
+                uffdio_zeropage.zeropage = 0;
+
+                if (ioctl(uzs_uffd, UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
+                    handle_error("ioctl-UFFDIO_ZEROPAGE");
+            }
+            new_data->state = UDATA_USING;
+        }
+        else 
         {
             handle_error("Unexpected event on userfaultfd");
-        }break;
         }
 
-    }
+        // uzs_malloc_inited = UZS_TRUE;
 
-    munmap(page, uzs_page_size);
+    }
 
     return NULL;
 }
@@ -273,6 +546,7 @@ void uzs_malloc_init(char *path)
     uzs_uffd = register_uffd();
     
     uzs_page_list = uzs_list_init();
+    file_page_list = (std::vector<file_entry *> *)malloc(sizeof(std::vector<file_entry *>));
 
     // 开启handler, TODO 传哪些参数，共享内存
     int s = pthread_create(&uzs_thr, NULL, default_handler_thread, (void *)uzs_uffd);
@@ -303,6 +577,7 @@ void uzs_malloc_cleanup()
  */
 void* uzs_malloc(size_t size)
 {
+    fprintf(stderr, "malloc for %ld\n", size);
     if (uzs_malloc_inited == UZS_FALSE || size <= 0)
         return malloc(size);
     
@@ -319,20 +594,24 @@ void* uzs_malloc(size_t size)
         handle_error("mmap error");
 
     ptr = sys_ptr + (sys_size - size);
+
+    // 向uffd注册range
+    register_range(uzs_uffd, sys_ptr, sys_size);
     
     // 把申请的内存信息保存到pagelist中
     for (int i=0; i < sys_size / uzs_page_size; i++)
     {
         uzs_entry *new_entry = (uzs_entry *)malloc(sizeof(uzs_entry));
         void *page_addr = sys_ptr + i * uzs_page_size;
-        ((char *)page_addr)[0] = ' ';
         init_entry(new_entry, ptr, size, sys_ptr, sys_size, page_addr, 0, 0, UDATA_UNUSED);
         uzs_insert(uzs_page_list, new_entry);
-        // release_pa(page_addr, uzs_page_size);
+
+        // ((char *)page_addr)[0] = ' ';
+
     }
 
-    // 向uffd注册range
-    register_range(uzs_uffd, sys_ptr, sys_size);
+    // 向uffd注册range, 放在后面注册就难触发PF的handler了
+    // register_range(uzs_uffd, sys_ptr, sys_size);
     
     // fprintf(stderr, "[+] sys_ptr=%p, sys_size=%ld, user_ptr=%p, size=%ld\n", sys_ptr, sys_size, ptr, size);
     return ptr;
@@ -424,6 +703,7 @@ uzs_list* uzs_list_init()
 
     list->head = head;
     list->node_nums = 0;
+    // list->using_pages = 0;
 
     return list;
 }
@@ -461,8 +741,10 @@ int uzs_delete_by_va(uzs_list *page_list, void* va_start)
         if (target->data->va_start == va_start)
         {
             target_pre->next = target->next;
+            free_file_entry(file_page_list, target->data->page_addr);
             free(target);
             page_list->node_nums -= 1;
+
         } 
         else
         {
@@ -509,23 +791,6 @@ uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start)
     return nullptr;
 }
 
-// BigBug this func can find more one entry
-void uzs_update_by_page_addr(uzs_list *page_list, void* page_addr, uzs_entry *new_data)
-{
-//     uzs_list_node *tmp = page_list->head->next;
-
-//     while(tmp != nullptr)
-//     {
-//         if (tmp->data->page_addr == page_addr)
-//             break;
-//         tmp = tmp->next;
-//     }
-//     if (tmp == nullptr)
-//         handle_error("update error: not found target va");
-    
-//     tmp->data = new_data;
-}
-
 void show_list(const uzs_list *page_list)
 {
     if (page_list == nullptr)
@@ -548,4 +813,22 @@ void show_list(const uzs_list *page_list)
     }
     fprintf(stderr, "[================================================]\n");
 
+}
+
+size_t check_using_pages(const uzs_list *page_list)
+{
+    if (page_list == nullptr)
+        return 0;
+    
+    uzs_list_node *tmp = page_list->head->next;
+
+    int nums = 0;
+    while (tmp != nullptr)
+    {
+        if (tmp->data->state == UDATA_USING)
+            nums += 1;
+        tmp = tmp->next;
+    }
+
+    return nums;
 }

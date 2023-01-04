@@ -19,7 +19,20 @@
 #define UDATA_USING  1
 #define UDATA_SWAP   2
 
+// FILE_ENTRY_FLAG
+#define ENTRY_FREE   0
+#define ENTRY_USING  1
+
 /* ----------- Global Function Prototypes ------------------------ */
+#if defined(__linux__)
+/* ----------- Linux Wrapper Functions --------------------------- */
+/* Extern declarations of glibc actual heap functions */
+extern "C" void *__libc_malloc(size_t size);
+extern "C" void __libc_free(void* ptr);
+extern "C" void *__libc_calloc(size_t nmemb, size_t size);
+extern "C" void *__libc_realloc(void* ptr, size_t size);
+#endif
+
 
 /**
  * every entry is a virtual memory page
@@ -51,6 +64,13 @@ void  uzs_free(void* ptr);
 void* uzs_calloc(size_t nmemb, size_t size);
 void* uzs_realloc(void *ptr, size_t size);
 
+typedef struct file_entry
+{
+    void *page_addr;
+    size_t pa_start;
+    int state;
+}file_entry;
+
 /* ----------- Local Function Prototypes ------------------------ */
 typedef struct uzs_list_node{
     uzs_entry *data;
@@ -60,6 +80,7 @@ typedef struct uzs_list_node{
 typedef struct uzs_list{
     uzs_list_node *head=nullptr;
     size_t node_nums=0;
+    // size_t using_pages=0;
 }uzs_list;
 
 uzs_list* uzs_list_init();
@@ -68,5 +89,5 @@ int uzs_delete_by_va(uzs_list *page_list, void* va_start);
 uzs_entry *uzs_find_by_page_addr(const uzs_list *page_list, void* page_addr);
 uzs_entry *uzs_find_by_va(const uzs_list *page_list, void* va_start);
 
-// void uzs_update_by_page_addr(uzs_list *page_list, void* page_addr, uzs_entry *new_data);
 void show_list(const uzs_list *page_list);
+size_t check_using_pages(const uzs_list *page_list);
