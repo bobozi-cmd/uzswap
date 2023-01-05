@@ -198,11 +198,32 @@ static void *uffd_handler_thread(void *arg)
             uzs_entry *new_data = find_entry_contain_va(sys->pt, (void *)target_va);
             if (new_data == NULL)
                 handle_error("uffd_handler_thread: new_data == NULL");
+            
+            file_page *new_fpg = NULL;
+            if (new_data->fp_data.first != NULL)
+            {
+                new_fpg = find_file_page_by_pt_va(sys->fpt, new_data->fp_data.first, (void *)target_va);
+            }
 
-            // if (new_data->state == UDATA_SWAP){
+            if (new_fpg != NULL){
+                // SWAP状态
+                void *target_page = read_back_uzswap(sys, (void *)target_va);
+                if (target_page == nullptr)
+                    handle_error("uffd_handler_thread: target_page == nullptr");
 
-            // } 
-            // else 
+                struct uffdio_copy uffdio_copy;
+                uffdio_copy.src = (unsigned long) target_page;
+                uffdio_copy.dst = target_va;
+                uffdio_copy.len = sys->page_size;
+                uffdio_copy.mode = 0;
+                uffdio_copy.copy = 0;
+
+                if (ioctl(sys->uffd, UFFDIO_COPY, &uffdio_copy) == -1)
+                    handle_error("ioctl-UFFDIO_COPY");
+                
+                munmap(target_page, sys->page_size);  // 释放buffer内存                
+            } 
+            else 
             {
                 struct uffdio_zeropage uffdio_zeropage;
 
@@ -214,6 +235,9 @@ static void *uffd_handler_thread(void *arg)
                 if (ioctl(sys->uffd, UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
                     handle_error("ioctl-UFFDIO_ZEROPAGE");
             }
+
+            // 添加一个using_pages_entry
+            // TODO
             new_data->using_pages += 1;
         }
         else 
@@ -309,9 +333,11 @@ static inline size_t uzs_round_up(size_t num_to_round, size_t multiple)
     return (num_to_round + multiple - remainder);
 }
 
-// static inline int contains_va(void *vstart, size_t len, void *target)
-// {
-//     if (vstart <= target && target < vstart + len)
-//         return 0;
-//     return -1;
-// }
+static inline void write_uzswap(uzs_libc *sys, void *page_addr)
+{
+
+}
+static inline void *read_back_uzswap(uzs_libc *sys, void *page_addr)
+{
+    return NULL;
+}

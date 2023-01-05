@@ -52,7 +52,7 @@ void flush_file_pages_by_pt(uzs_file_pagetable *fpt, file_page *first)
 file_page *find_file_page_by_va(uzs_file_pagetable *fpt, void* target)
 {
     if (fpt == NULL || target == NULL)
-        handle_error("find_file_page_by_va: fpt == NULL || first == NULL");
+        handle_error("find_file_page_by_va: fpt == NULL || target == NULL");
 
     file_page *target_fpg;
     target_fpg = fpt->headnode->next;
@@ -65,4 +65,19 @@ file_page *find_file_page_by_va(uzs_file_pagetable *fpt, void* target)
     }
 
     return target_fpg;
+}
+
+file_page *find_file_page_by_pt_va(uzs_file_pagetable *fpt, file_page *first, void* target)
+{
+    if (fpt == NULL || first == NULL || target == NULL)
+        handle_error("find_file_page_by_pt: fpt == NULL || first == NULL || target == NULL");
+
+    while (first != NULL)
+    {
+        if (first->data.va_start == target)
+            break;
+        first = first->same_va_next_page;
+    }
+
+    return first;
 }

@@ -42,6 +42,5 @@ static inline void write_uzswap(uzs_libc *sys, void *page_addr);
 static inline void *read_back_uzswap(uzs_libc *sys, void *page_addr);
 
 static inline size_t uzs_round_up(size_t num_to_round, size_t multiple);
-// static inline int contains_va(void *vstart, size_t len, void *target);
 
 #endif
