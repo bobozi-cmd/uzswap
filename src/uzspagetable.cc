@@ -96,6 +96,24 @@ uzs_entry *find_entry_by_va(uzs_pagetable *pt, void *target)
 }
 
 
+uzs_entry *find_entry_contain_va(uzs_pagetable *pt, void *target)
+{
+    if (pt == NULL || target == NULL)
+        handle_error("find_entry_by_va: pt == NULL || target == NULL");
+
+    uzs_entry *target_entry;
+    target_entry = pt->headnode->next;
+
+    while(target_entry != NULL)
+    {
+        if (contains_va(target_entry->data.va_start, target_entry->data.actual_size, target) == 0)
+            break;
+        target_entry = target_entry->next;
+    }
+
+    return target_entry;
+}
+
 void show_pagetable(uzs_pagetable *pt)
 {
     fprintf(stderr, "PT:------------------------------\n");
@@ -110,4 +128,11 @@ void show_pagetable(uzs_pagetable *pt)
     
     fprintf(stderr, "+++++++++++++++++++++++++++++++++\n");
 
+}
+
+static inline int contains_va(void *vstart, size_t len, void *target)
+{
+    if (vstart <= target && target < vstart + len)
+        return 0;
+    return -1;
 }

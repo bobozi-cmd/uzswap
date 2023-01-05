@@ -13,5 +13,8 @@ void insert_entry(uzs_pagetable *pt, uzs_entry *entry);
 file_page *delete_entry_by_va(uzs_pagetable *pt, void *target);
 uzs_entry *find_entry_by_va(uzs_pagetable *pt, void *target);
 void show_pagetable(uzs_pagetable *pt);
+uzs_entry *find_entry_contain_va(uzs_pagetable *pt, void *target);
+
+static inline int contains_va(void *vstart, size_t len, void *target);
 
 #endif

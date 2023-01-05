@@ -49,7 +49,7 @@ void *uzs_malloc(uzs_libc *sys, size_t size)
             PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     
     // register with uffd
-    // register_range(sys->uffd, ptr, actual_size);
+    register_range(sys->uffd, ptr, actual_size);
 
     // save uzs_entry
     uzs_entry *entry = (uzs_entry *)__libc_malloc(sizeof(uzs_entry));
@@ -159,7 +159,72 @@ static void unregister_range(long uffd, void *start, size_t len)
 
 static void *uffd_handler_thread(void *arg)
 {
+    static struct uffd_msg msg;
+    ssize_t nread;
+    uzs_libc *sys = (uzs_libc *)arg;
+
+    unsigned long long pf_addr;
+    unsigned long long target_va;
+
+    for(;;){
+        struct pollfd pollfd;
+        int nready;
+        pollfd.fd = sys->uffd;
+        pollfd.events = POLLIN;
+
+        nready = poll(&pollfd, 1, -1);
+        if (nready == -1)
+            handle_error("poll");
+
+        nread = read(sys->uffd, &msg, sizeof(msg));
+        if (nread == 0) {
+            fprintf(stderr, "EOF on userfaultfd!\n");
+            exit(EXIT_FAILURE);
+        }
+        if (nread == -1)
+            handle_error("default_handler_thread at nread");
     
+        sys->enable = SYS_DISABLE;
+
+        pf_addr = msg.arg.pagefault.address;
+        target_va = (unsigned long long)get_page_start((void *)pf_addr);
+
+        // 检查内存使用情况，进行swap
+        // TODO
+
+        // fprintf(stderr, "[-]PF at %p\n", target_va);
+        if (msg.event == UFFD_EVENT_PAGEFAULT)
+        {
+            uzs_entry *new_data = find_entry_contain_va(sys->pt, (void *)target_va);
+            if (new_data == NULL)
+                handle_error("uffd_handler_thread: new_data == NULL");
+
+            // if (new_data->state == UDATA_SWAP){
+
+            // } 
+            // else 
+            {
+                struct uffdio_zeropage uffdio_zeropage;
+
+                uffdio_zeropage.range.start = target_va;
+                uffdio_zeropage.range.len = sys->page_size;
+                uffdio_zeropage.mode = 0;
+                uffdio_zeropage.zeropage = 0;
+
+                if (ioctl(sys->uffd, UFFDIO_ZEROPAGE, &uffdio_zeropage) == -1)
+                    handle_error("ioctl-UFFDIO_ZEROPAGE");
+            }
+            new_data->using_pages += 1;
+        }
+        else 
+        {
+            handle_error("Unexpected event on userfaultfd");
+        }
+
+        sys->enable = SYS_ENABLE;
+
+    }
+    return NULL;
 }
 
 // segmentfault
@@ -243,3 +308,10 @@ static inline size_t uzs_round_up(size_t num_to_round, size_t multiple)
 
     return (num_to_round + multiple - remainder);
 }
+
+// static inline int contains_va(void *vstart, size_t len, void *target)
+// {
+//     if (vstart <= target && target < vstart + len)
+//         return 0;
+//     return -1;
+// }
