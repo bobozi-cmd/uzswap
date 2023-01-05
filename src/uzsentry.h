@@ -7,6 +7,7 @@ typedef struct UZS_ENTRY {
     struct UZS_ENTRY *next;
     size_t using_pages;
 
+    // actual_size >= alloc_len
     struct {
         void *va_start;
         size_t alloc_len;

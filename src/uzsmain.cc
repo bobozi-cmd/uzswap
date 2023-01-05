@@ -1,5 +1,32 @@
 #include "uzscommon.h"
 
+static int uzs_callcount = 0;
+#ifdef __linux__
+    static pthread_mutex_t uzs_recursive_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+# else
+    #warning "unsupported platform"
+#endif
+
+class uzs_recursion_checker
+{
+public:
+    uzs_recursion_checker()
+    {
+        pthread_mutex_lock(&uzs_recursive_lock);
+        ++uzs_callcount;
+    }
+
+    ~uzs_recursion_checker()
+    {
+        --uzs_callcount;
+        pthread_mutex_unlock(&uzs_recursive_lock);
+    }
+
+    bool is_recursive_call()
+    {
+        return (uzs_callcount > 1);
+    }
+};
 
 /* Config */
 static char uzswap_fp[50] = {'u', 'z', 's', 'w', 'a', 'p', '_'};
@@ -64,22 +91,21 @@ void __attribute__ ((destructor)) uzs_fini(void)
     memory_summary(all_mem, used_mem);
 }
 
+
 extern "C"
 void *malloc(size_t size)
 {   
     all_mem += size;
 
-    if (sys == NULL || sys->enable == SYS_DISABLE)
+    if (sys == NULL || size == 0 || sys->enable == SYS_DISABLE)
         return __libc_malloc(size);
 
     sys->enable = SYS_DISABLE;
     void *ptr;
-    // ptr = uzs_malloc(sys, size);
-    ptr = __libc_malloc(size);
-    // fprintf(stderr, "[-]malloc at %p for %ld content is %c\n", ptr, size, ((char *)ptr)[0]);
+    ptr = uzs_malloc(sys, size);
+    // fprintf(stderr, "[-]malloc at %p for %ld\n", ptr, size);
 
     used_mem += size;
-    
     sys->enable = SYS_ENABLE;
     return ptr;
 }
@@ -87,21 +113,20 @@ void *malloc(size_t size)
 extern "C"
 void free(void* ptr)
 {
-    if (sys == NULL)
+    if (sys == NULL || ptr == NULL)
         return __libc_free(ptr);
+    // fprintf(stderr, "[+] free at %p\n", ptr);
 
-    // uzs_free(sys, ptr);
-    __libc_free(ptr);
+    uzs_free(sys, ptr);
 }
 
 extern "C" 
 void *realloc(void* ptr, size_t size)
 {
-    if (sys == NULL)
+    if (sys == NULL || ptr == NULL)
         return __libc_realloc(ptr, size);
 
     void *newptr;
-    // newptr = uzs_realloc(ptr, size);
-    newptr = __libc_realloc(ptr, size);
+    newptr = uzs_realloc(sys, ptr, size);
     return newptr;
 }

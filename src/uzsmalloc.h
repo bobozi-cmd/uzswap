@@ -21,7 +21,7 @@ void clean_sys(uzs_libc *sys);
 
 void *uzs_malloc(uzs_libc *sys, size_t size);
 void uzs_free(uzs_libc *sys, void* ptr);
-void *uzs_realloc(void* ptr, size_t size);
+void *uzs_realloc(uzs_libc *sys, void* ptr, size_t size);
 
 // userfaultfd
 static long register_uffd();

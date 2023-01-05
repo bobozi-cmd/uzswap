@@ -37,6 +37,82 @@ void clean_sys(uzs_libc *sys)
 
 void *uzs_malloc(uzs_libc *sys, size_t size)
 {
+    if (sys == NULL || size == 0)
+        __libc_malloc(size);
+    
+    // allocate n page
+    void *ptr;
+    size_t actual_size = uzs_round_up(size, sys->page_size);
+
+    // apply for memory
+    ptr = mmap(NULL, actual_size, \
+            PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    
+    // register with uffd
+    // register_range(sys->uffd, ptr, actual_size);
+
+    // save uzs_entry
+    uzs_entry *entry = (uzs_entry *)__libc_malloc(sizeof(uzs_entry));
+    init_entry(entry);
+    update_entry_data(entry, ptr, size, actual_size);
+    insert_entry(sys->pt, entry);
+
+    return ptr;
+}
+
+void uzs_free(uzs_libc *sys, void* ptr)
+{
+    if (sys == NULL || ptr == NULL)
+        return __libc_free(ptr);
+    
+    uzs_entry *target_entry = find_entry_by_va(sys->pt, ptr);
+    if (target_entry == NULL)
+        return __libc_free(ptr);
+    
+    // 解除uffd的监听
+    unregister_range(sys->uffd, target_entry->data.va_start, target_entry->data.actual_size);
+    // 释放内存
+    munmap(target_entry->data.va_start, target_entry->data.actual_size);
+
+    // 修改page_table 和 file_pagetable
+    file_page *first = delete_entry_by_va(sys->pt, ptr);
+    if (first != NULL)
+        flush_file_pages_by_pt(sys->fpt, first);
+}
+
+void *uzs_realloc(uzs_libc *sys, void* ptr, size_t size)
+{
+    if (ptr == NULL)
+        return uzs_malloc(sys, size);
+    
+    if (size == 0)
+    {
+        uzs_free(sys, ptr);
+        return NULL;
+    }
+
+    uzs_entry *old = find_entry_by_va(sys->pt, ptr);
+    if (old != NULL)
+    {
+        // malloc 新的空间
+        void *newp = uzs_malloc(sys, size);
+        if (newp != NULL)
+        {
+            // copy内容到新的地址
+            size_t copy_size = size > old->data.alloc_len ? old->data.alloc_len : size;
+            memcpy(newp, old->data.va_start, copy_size);
+        }
+
+        // 释放原空间
+        uzs_free(sys, ptr);
+
+        return newp;
+    }
+    else
+    {
+        return __libc_realloc(ptr, size);
+    }
+
 }
 
 // userfaultfd
@@ -81,7 +157,7 @@ static void unregister_range(long uffd, void *start, size_t len)
         handle_error("ioctl-UFFDIO_UNREGISTER");    
 }
 
-static void * uffd_handler_thread(void *arg)
+static void *uffd_handler_thread(void *arg)
 {
     
 }
@@ -157,7 +233,6 @@ static int release_pa(void* start, size_t size)
 
     return -1;
 }
-
 
 static inline size_t uzs_round_up(size_t num_to_round, size_t multiple)
 {

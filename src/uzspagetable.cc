@@ -41,7 +41,7 @@ void insert_entry(uzs_pagetable *pt, uzs_entry *entry)
  * before: pt->head<->elem1<->target<->elem3->null
  * after : pt->head<->elem1<->elem3->null
 */
-void *delete_entry_by_va(uzs_pagetable *pt, void *target)
+file_page *delete_entry_by_va(uzs_pagetable *pt, void *target)
 {
     if (pt == NULL || target == NULL)
         handle_error("delete_entry_by_va: pt == NULL || target == NULL");
@@ -93,4 +93,21 @@ uzs_entry *find_entry_by_va(uzs_pagetable *pt, void *target)
     }
 
     return target_entry;
+}
+
+
+void show_pagetable(uzs_pagetable *pt)
+{
+    fprintf(stderr, "PT:------------------------------\n");
+    int idx = 0;
+    uzs_entry *cur = pt->headnode->next;
+    fprintf(stderr, "\tva_start\t\t alloc_len\n");
+    while (cur != NULL)
+    {
+        fprintf(stderr, "\t%p\t\t%10ld\n", cur->data.va_start, cur->data.alloc_len);
+        cur = cur->next;
+    }
+    
+    fprintf(stderr, "+++++++++++++++++++++++++++++++++\n");
+
 }

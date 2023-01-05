@@ -10,8 +10,8 @@ typedef struct UZS_PAGETABLE
 
 void init_pagetable(uzs_pagetable *pt);
 void insert_entry(uzs_pagetable *pt, uzs_entry *entry);
-void *delete_entry_by_va(uzs_pagetable *pt, void *target);
+file_page *delete_entry_by_va(uzs_pagetable *pt, void *target);
 uzs_entry *find_entry_by_va(uzs_pagetable *pt, void *target);
-
+void show_pagetable(uzs_pagetable *pt);
 
 #endif
