@@ -33,7 +33,6 @@ void insert_entry(uzs_pagetable *pt, uzs_entry *entry)
 
     // 3. count
     pt->entry_nums += 1;
-    pt->all_using_pages += entry->using_pages;
 }
 
 /**
@@ -66,9 +65,12 @@ file_page *delete_entry_by_va(uzs_pagetable *pt, void *target)
     first = target_entry->fp_data.first;
     // 4. count
     pt->entry_nums -= 1;
-    pt->all_using_pages -= target_entry->using_pages;
+    pt->all_using_pages = check_using_pages(target_entry);
 
-    // 5. free target_entry
+    // 5. free target_entry's pages
+    free_using_pages(target_entry);
+
+    // 6. free target_entry
     __libc_free(target_entry);
     
     return first;
@@ -128,11 +130,4 @@ void show_pagetable(uzs_pagetable *pt)
     
     fprintf(stderr, "+++++++++++++++++++++++++++++++++\n");
 
-}
-
-static inline int contains_va(void *vstart, size_t len, void *target)
-{
-    if (vstart <= target && target < vstart + len)
-        return 0;
-    return -1;
 }

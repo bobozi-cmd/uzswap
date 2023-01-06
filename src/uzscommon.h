@@ -14,6 +14,7 @@
 #include <zlib.h>
 
 #include "filepage.h"
+#include "uzspage.h"
 #include "uzsentry.h"
 #include "uzspagetable.h"
 #include "uzsfilepagetable.h"

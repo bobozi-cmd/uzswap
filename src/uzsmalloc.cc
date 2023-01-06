@@ -56,6 +56,7 @@ void *uzs_malloc(uzs_libc *sys, size_t size)
     init_entry(entry);
     update_entry_data(entry, ptr, size, actual_size);
     insert_entry(sys->pt, entry);
+    init_using_pages(entry);
 
     return ptr;
 }
@@ -177,12 +178,10 @@ static void *uffd_handler_thread(void *arg)
             handle_error("poll");
 
         nread = read(sys->uffd, &msg, sizeof(msg));
-        if (nread == 0) {
-            fprintf(stderr, "EOF on userfaultfd!\n");
-            exit(EXIT_FAILURE);
-        }
+        if (nread == 0) 
+            handle_error("EOF on userfaultfd!");
         if (nread == -1)
-            handle_error("default_handler_thread at nread");
+            handle_error("uffd_handler_thread at nread");
     
         sys->enable = SYS_DISABLE;
 
@@ -190,7 +189,13 @@ static void *uffd_handler_thread(void *arg)
         target_va = (unsigned long long)get_page_start((void *)pf_addr);
 
         // 检查内存使用情况，进行swap
-        // TODO
+        if (sys->pt->all_using_pages < 0)
+            handle_error("uffd_handler_thread: sys->pt->all_using_pages < 0");
+
+        if (sys->pt->all_using_pages >= 10)
+        {
+            // fprintf(stderr, "sys->pt->all_using_pages: %ld\n", sys->pt->all_using_pages);
+        }
 
         // fprintf(stderr, "[-]PF at %p\n", target_va);
         if (msg.event == UFFD_EVENT_PAGEFAULT)
@@ -208,8 +213,8 @@ static void *uffd_handler_thread(void *arg)
             if (new_fpg != NULL){
                 // SWAP状态
                 void *target_page = read_back_uzswap(sys, (void *)target_va);
-                if (target_page == nullptr)
-                    handle_error("uffd_handler_thread: target_page == nullptr");
+                if (target_page == NULL)
+                    handle_error("uffd_handler_thread: target_page == NULL");
 
                 struct uffdio_copy uffdio_copy;
                 uffdio_copy.src = (unsigned long) target_page;
@@ -236,9 +241,16 @@ static void *uffd_handler_thread(void *arg)
                     handle_error("ioctl-UFFDIO_ZEROPAGE");
             }
 
-            // 添加一个using_pages_entry
-            // TODO
-            new_data->using_pages += 1;
+            // 修改page的state
+            uzs_page *target_pg = find_page_by_va(new_data, (void *)target_va);
+            if (target_pg == NULL)
+            {
+                show_pagetable(sys->pt);
+                fprintf(stderr, "target is %p\n", (void *)target_va);
+                handle_error("uffd_handler_thread: target_pg == NULL");
+            }
+            target_pg->state = PAGE_USING;
+            sys->pt->all_using_pages += 1;
         }
         else 
         {
@@ -331,6 +343,16 @@ static inline size_t uzs_round_up(size_t num_to_round, size_t multiple)
     if (remainder == 0) return num_to_round;
 
     return (num_to_round + multiple - remainder);
+}
+
+int contains_va(void *vstart, size_t len, void *target)
+{
+    if (vstart == NULL || target == NULL)
+        handle_error("contains_va: vstart == NULL || target == NULL");
+
+    if (vstart <= target && target < vstart + len)
+        return 0;
+    return -1;
 }
 
 static inline void write_uzswap(uzs_libc *sys, void *page_addr)
