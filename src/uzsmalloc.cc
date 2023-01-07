@@ -183,7 +183,7 @@ static void *uffd_handler_thread(void *arg)
         if (nread == -1)
             handle_error("uffd_handler_thread at nread");
     
-        sys->enable = SYS_DISABLE;
+        // sys->enable = SYS_DISABLE;
 
         pf_addr = msg.arg.pagefault.address;
         target_va = (unsigned long long)get_page_start((void *)pf_addr);
@@ -192,9 +192,10 @@ static void *uffd_handler_thread(void *arg)
         if (sys->pt->all_using_pages < 0)
             handle_error("uffd_handler_thread: sys->pt->all_using_pages < 0");
 
-        if (sys->pt->all_using_pages >= 10)
+        if (sys->pt->all_using_pages >= 10000)
         {
-            // fprintf(stderr, "sys->pt->all_using_pages: %ld\n", sys->pt->all_using_pages);
+            // 选择目标页面
+            select_page2swap(sys, (void *)target_va);
         }
 
         // fprintf(stderr, "[-]PF at %p\n", target_va);
@@ -245,7 +246,6 @@ static void *uffd_handler_thread(void *arg)
             uzs_page *target_pg = find_page_by_va(new_data, (void *)target_va);
             if (target_pg == NULL)
             {
-                show_pagetable(sys->pt);
                 fprintf(stderr, "target is %p\n", (void *)target_va);
                 handle_error("uffd_handler_thread: target_pg == NULL");
             }
@@ -257,7 +257,7 @@ static void *uffd_handler_thread(void *arg)
             handle_error("Unexpected event on userfaultfd");
         }
 
-        sys->enable = SYS_ENABLE;
+        // sys->enable = SYS_ENABLE;
 
     }
     return NULL;
@@ -355,10 +355,55 @@ int contains_va(void *vstart, size_t len, void *target)
     return -1;
 }
 
-static inline void write_uzswap(uzs_libc *sys, void *page_addr)
+static inline void select_page2swap(uzs_libc *sys, void *target_va)
 {
+    if (sys == NULL || target_va == NULL)
+        handle_error("select_page2swap: sys == NULL || target_va == NULL");
 
+    uzs_entry *selected = sys->pt->headnode->next;
+    uzs_page *tmp_page;
+
+    while (selected != NULL)
+    {
+        // 找到USING且va!=target_va的page
+        tmp_page = selected->using_pages;
+        while (tmp_page != NULL)
+        {
+            if (tmp_page->state == PAGE_USING && tmp_page->addr != target_va)
+                break;
+            tmp_page = tmp_page->next;
+        }        
+        if (tmp_page != NULL)
+            break;
+
+        selected = selected->next;
+    }
+    
+    // 写入文件
+    write_uzswap(sys, selected, tmp_page);
+
+    // 更新数据
+    sys->pt->all_using_pages -= 1;
 }
+
+static inline void write_uzswap(uzs_libc *sys,  uzs_entry *tentry, uzs_page *tpage)
+{
+    if (sys == NULL || tentry == NULL || tpage == NULL)
+        handle_error("write_uzswap: sys == NULL || tentry == NULL || tpage == NULL");
+
+    // 1. 压缩数据
+    size_t compress_size = compressBound(sys->page_size);
+    unsigned char *compress_buf = (unsigned char *)__libc_malloc(compress_size*sizeof(unsigned char));
+    sys->enable = SYS_DISABLE;
+    compress(compress_buf, &compress_size, (unsigned char *)(tpage->addr), sys->page_size);
+    sys->enable = SYS_ENABLE;
+    if (compress_size > sys->page_size)
+        handle_error("write_uzswap: compress_size > sys->page_size");
+
+    // 2. 写入页面内存
+    __libc_free(compress_buf);
+}
+
 static inline void *read_back_uzswap(uzs_libc *sys, void *page_addr)
 {
     return NULL;

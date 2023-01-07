@@ -38,7 +38,8 @@ static int resume_with_mprotect_rw(void* addr, size_t length);
 // tools
 static inline void *get_page_start(void *addr);
 static inline int release_pa(void* start, size_t size);
-static inline void write_uzswap(uzs_libc *sys, void *page_addr);
+static inline void select_page2swap(uzs_libc *sys, void *target_va);
+static inline void write_uzswap(uzs_libc *sys,  uzs_entry *tentry, uzs_page *tpage);
 static inline void *read_back_uzswap(uzs_libc *sys, void *page_addr);
 
 static inline size_t uzs_round_up(size_t num_to_round, size_t multiple);

@@ -95,18 +95,25 @@ void __attribute__ ((destructor)) uzs_fini(void)
 extern "C"
 void *malloc(size_t size)
 {   
-    all_mem += size;
+    
 
-    if (sys == NULL || size == 0 || sys->enable == SYS_DISABLE)
-        return __libc_malloc(size);
-
-    sys->enable = SYS_DISABLE;
     void *ptr;
-    ptr = uzs_malloc(sys, size);
+    if (sys == NULL || size == 0 || sys->enable == SYS_DISABLE)
+    {
+        ptr = __libc_malloc(size);
+    }
+    else
+    {
+        sys->enable = SYS_DISABLE;
+        ptr = uzs_malloc(sys, size);
+        if (ptr != NULL)
+            used_mem += size;
+        sys->enable = SYS_ENABLE;
+    }
+    if (ptr != NULL)
+        all_mem += size;
     // fprintf(stderr, "[-]malloc at %p for %ld\n", ptr, size);
 
-    used_mem += size;
-    sys->enable = SYS_ENABLE;
     return ptr;
 }
 
