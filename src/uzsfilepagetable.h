@@ -11,6 +11,6 @@ void add_file_page(uzs_file_pagetable *fpt, file_page *fpg);
 void flush_file_pages_by_pt(uzs_file_pagetable *fpt, file_page *first);
 file_page *find_file_page_by_va(uzs_file_pagetable *fpt, void* target);
 file_page *find_file_page_by_pt_va(uzs_file_pagetable *fpt, file_page *first, void* target);
-
+void show_file_pagetable(uzs_file_pagetable *fpt);
 
 #endif

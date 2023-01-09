@@ -81,3 +81,17 @@ file_page *find_file_page_by_pt_va(uzs_file_pagetable *fpt, file_page *first, vo
 
     return first;
 }
+
+void show_file_pagetable(uzs_file_pagetable *fpt)
+{
+    fprintf(stderr, "FPT:----------------------------------\n");
+    file_page *cur = fpt->headnode->next;
+    fprintf(stderr, "\tva_start\t\tfile_Start\tfile_len  state\n");
+    while (cur != NULL)
+    {
+        fprintf(stderr, "\t%p\t\t%10ld\t%5ld\t%5d\n", cur->data.va_start, cur->data.file_start, cur->data.file_len, cur->data.state);
+        cur = cur->next;
+    }
+    fprintf(stderr, "+++++++++++++++++++++++++++++++++\n");
+
+}

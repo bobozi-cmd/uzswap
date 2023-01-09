@@ -119,7 +119,6 @@ uzs_entry *find_entry_contain_va(uzs_pagetable *pt, void *target)
 void show_pagetable(uzs_pagetable *pt)
 {
     fprintf(stderr, "PT:------------------------------\n");
-    int idx = 0;
     uzs_entry *cur = pt->headnode->next;
     fprintf(stderr, "\tva_start\t\t alloc_len\n");
     while (cur != NULL)

@@ -29,5 +29,6 @@ void init_using_pages(uzs_entry *entry);
 void free_using_pages(uzs_entry *entry);
 size_t check_using_pages(uzs_entry *entry);
 uzs_page *find_page_by_va(uzs_entry *entry, void* target);
+void show_entry(uzs_entry *entry);
 
 #endif

@@ -109,3 +109,18 @@ uzs_page *find_page_by_va(uzs_entry *entry, void* target)
     
     return cur;
 }
+
+void show_entry(uzs_entry *entry)
+{
+    fprintf(stderr, "ENTRY:-----------------------------------\n");
+    fprintf(stderr, "va_start:%p, actual_size:%ld\n", entry->data.va_start, entry->data.actual_size);
+    uzs_page *cur = entry->using_pages;
+    fprintf(stderr, "addr\t\tstate\n");
+    while (cur != NULL)
+    {
+        fprintf(stderr, "%p\t%d\n", cur->addr, cur->state);
+        cur = cur->next;
+    }
+    fprintf(stderr, "+++++++++++++++++++++++++++++++++++++++++\n");
+    
+}
