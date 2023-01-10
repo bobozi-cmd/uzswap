@@ -72,14 +72,15 @@ file_page *find_file_page_by_pt_va(uzs_file_pagetable *fpt, file_page *first, vo
     if (fpt == NULL || first == NULL || target == NULL)
         handle_error("find_file_page_by_pt: fpt == NULL || first == NULL || target == NULL");
 
-    while (first != NULL)
+    file_page *tfpg = first;
+    while (tfpg != NULL)
     {
-        if (first->data.va_start == target)
+        if (tfpg->data.va_start == target)
             break;
-        first = first->same_va_next_page;
+        tfpg = tfpg->same_va_next_page;
     }
 
-    return first;
+    return tfpg;
 }
 
 void show_file_pagetable(uzs_file_pagetable *fpt)

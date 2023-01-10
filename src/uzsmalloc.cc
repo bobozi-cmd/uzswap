@@ -208,16 +208,10 @@ static void *uffd_handler_thread(void *arg)
             uzs_page *target_pg = find_page_by_va(new_data, (void *)target_va);
             if (target_pg == NULL)
                 handle_error("uffd_handler_thread: new_pg == NULL");
-            // file_page *new_fpg = NULL;
-            // if (new_data->fp_data.first != NULL)
-            // {
-            //     new_fpg = find_file_page_by_pt_va(sys->fpt, new_data->fp_data.first, (void *)target_va);
-            // }
 
             if (target_pg->state == PAGE_SWAP){
                 // SWAP状态
-
-                void *target_page = read_back_uzswap(sys, (void *)target_va);
+                void *target_page = read_back_uzswap(sys, new_data, target_pg);
                 if (target_page == NULL)
                     handle_error("uffd_handler_thread: target_page == NULL");
 
@@ -231,7 +225,7 @@ static void *uffd_handler_thread(void *arg)
                 if (ioctl(sys->uffd, UFFDIO_COPY, &uffdio_copy) == -1)
                     handle_error("ioctl-UFFDIO_COPY");
                 
-                munmap(target_page, sys->page_size);  // 释放buffer内存                
+                __libc_free(target_page);  // 释放buffer内存                
             } 
             else 
             {
@@ -475,26 +469,74 @@ static inline void write_uzswap(uzs_libc *sys,  uzs_entry *tentry, uzs_page *tpa
     // 5.释放内存
     close(fd);
     __libc_free(compress_buf);
-    // if (release_pa(tpage->addr, sys->page_size) != 0)
-    //     handle_error("write_uzswap->release_memory");
+    if (release_pa(tpage->addr, sys->page_size) != 0)
+        handle_error("write_uzswap->release_memory");
 
     // 6.修改uzs_page元数据
     tpage->state = PAGE_SWAP;
 }
 
-static inline void *read_back_uzswap(uzs_libc *sys, void *page_addr)
+static inline void *read_back_uzswap(uzs_libc *sys, uzs_entry *tentry, uzs_page *tpage)
 {
+    // 找到对应的 file_page
+    file_page *tfpg = NULL;
+    tfpg = find_file_page_by_pt_va(sys->fpt, tentry->fp_data.first, tpage->addr);
+    if (tfpg == NULL)
+        handle_error("read_back_uzswap: tfpg == NULL");
+
+    // 打开文件，映射数据
+    long offset = tfpg->data.file_start;
+    if (offset < 0)
+        handle_error("read_back_uzswap: offset < 0");
+    int fd = open(sys->uzswap_fp, O_RDWR);
+    if (fd == -1)
+        handle_error("read_back_uzswap: fd == -1");
+    void *ptr = mmap(NULL, sys->page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, offset);
+    if (ptr == MAP_FAILED)
+        handle_error("read_back_uzswap: ptr == MAP_FAILED");
+
     // 解压
     size_t uncompress_size = sys->page_size;
     void *uncompress_ptr = __libc_malloc(uncompress_size*sizeof(unsigned char));
-    fprintf(stderr, "uncompress_size before: %ld ", uncompress_size);
     sys->enable = SYS_DISABLE;
-    // uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)compress_buf, compress_size);
+    uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, tfpg->data.file_len);
     sys->enable = SYS_ENABLE;
-    fprintf(stderr, "after: %ld\n", uncompress_size);
     if (uncompress_size != sys->page_size)
         handle_error("read_back_uzswap: uncompress_size != sys->page_size");
 
+    // 修改entry的数据
+    tentry->fp_data.swap_nums -= 1;
+    if (tentry->fp_data.first == tfpg)
+    {
+        tentry->fp_data.first = tfpg->same_va_next_page;
+    }
+    else
+    {
+        file_page *tfpg_pre = tentry->fp_data.first;
+        while (tfpg_pre->same_va_next_page != NULL)
+        {
+            if (tfpg_pre->same_va_next_page == tfpg)
+                break;
+            tfpg_pre = tfpg_pre->same_va_next_page;
+        }
+        if (tfpg_pre->same_va_next_page != tfpg)
+            handle_error("read_back_uzswap: tfpg_pre->same_va_next_page != tfpg");
+        tfpg_pre->same_va_next_page = tfpg->same_va_next_page;
+    }
+    tfpg->same_va_next_page = NULL;
 
-    return NULL;
+    // 修改page的数据
+    tpage->state = PAGE_USING;
+
+    //修改file_page的数据
+    tfpg->data.file_len = 0;
+    tfpg->data.file_start = 0;
+    tfpg->data.va_start = NULL;
+    tfpg->data.state = UZSWAP_UNUSED;
+
+    // 关闭文件和munmap
+    close(fd);
+    munmap(ptr, sys->page_size);
+
+    return uncompress_ptr;
 }
