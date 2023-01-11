@@ -195,7 +195,7 @@ static void *uffd_handler_thread(void *arg)
         // redis：1000
         // spark：300,000
         // tensorflow: 40,000
-        if (sys->pt->all_using_pages >= 1000)
+        if (sys->pt->all_using_pages >= 40000)
         {
             // 选择目标页面
             select_page2swap(sys, (void *)target_va);
