@@ -195,7 +195,7 @@ static void *uffd_handler_thread(void *arg)
         // redis：1000
         // spark：300,000
         // tensorflow: 40,000
-        if (sys->pt->all_using_pages >= 40000)
+        if (sys->pt->all_using_pages >= 1000)
         {
             // 选择目标页面
             select_page2swap(sys, (void *)target_va);
@@ -243,7 +243,7 @@ static void *uffd_handler_thread(void *arg)
             }
 
             // 修改page的state
-            // target_pg->state = PAGE_USING;
+            target_pg->state = PAGE_USING;
             sys->pt->all_using_pages += 1;
         }
         else 
@@ -251,7 +251,7 @@ static void *uffd_handler_thread(void *arg)
             handle_error("Unexpected event on userfaultfd");
         }
 
-        sys->enable = SYS_ENABLE;
+        // sys->enable = SYS_ENABLE;
 
     }
     return NULL;
@@ -369,9 +369,9 @@ static inline void select_page2swap(uzs_libc *sys, void *target_va)
         }        
         if (tmp_page != NULL)
             break;
-
         selected = selected->next;
     }
+
     if (selected == NULL || tmp_page == NULL)
         handle_error("select_page2swap: selected == NULL || tmp_page == NULL");
     
