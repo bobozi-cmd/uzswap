@@ -66,13 +66,15 @@ extern "C"
 void __attribute__ ((constructor)) uzs_init(void)
 {
     /* Init config */
+    // read /proc/self/cmdline 
     init_uzswap_path(uzswap_fp, prefix_len);
     sys = (uzs_libc *)__libc_malloc(sizeof(uzs_libc));
     init_sys(sys, uzswap_fp);
 
     /* Do not enable preload for child processes */
-    unsetenv("DYLD_INSERT_LIBRARIES");
-    unsetenv("LD_PRELOAD");
+    // unsetenv("DYLD_INSERT_LIBRARIES");
+    // unsetenv("LD_PRELOAD");
+    getchar();
 
 }
 
