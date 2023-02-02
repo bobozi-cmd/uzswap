@@ -74,8 +74,6 @@ void __attribute__ ((constructor)) uzs_init(void)
     /* Do not enable preload for child processes */
     // unsetenv("DYLD_INSERT_LIBRARIES");
     // unsetenv("LD_PRELOAD");
-    getchar();
-
 }
 
 extern "C"
@@ -93,28 +91,20 @@ void __attribute__ ((destructor)) uzs_fini(void)
     memory_summary(all_mem, used_mem);
 }
 
-
-extern "C"
-void *malloc(size_t size)
-{   
-    
-
+extern "C" void *malloc(size_t size) {
     void *ptr;
-    if (sys == NULL || size == 0 || sys->enable == SYS_DISABLE)
-    {
+    if (sys == NULL || size == 0 || sys->enable == SYS_DISABLE) {
         ptr = __libc_malloc(size);
-    }
-    else
-    {
+    } else {
         sys->enable = SYS_DISABLE;
         ptr = uzs_malloc(sys, size);
         if (ptr != NULL)
-            used_mem += size;
+          used_mem += size;
         sys->enable = SYS_ENABLE;
     }
     if (ptr != NULL)
         all_mem += size;
-    // fprintf(stderr, "[-]malloc at %p for %ld\n", ptr, size);
+    fprintf(stderr, "[-]malloc at %p for %ld\n", ptr, size);
 
     return ptr;
 }
@@ -124,7 +114,7 @@ void free(void* ptr)
 {
     if (sys == NULL || ptr == NULL)
         return __libc_free(ptr);
-    // fprintf(stderr, "[+] free at %p\n", ptr);
+    fprintf(stderr, "[-] free at %p\n", ptr);
 
     uzs_free(sys, ptr);
 }

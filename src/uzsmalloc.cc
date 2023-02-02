@@ -43,7 +43,7 @@ void *uzs_malloc(uzs_libc *sys, size_t size)
     // allocate n page
     void *ptr;
     size_t actual_size = uzs_round_up(size, sys->page_size);
-
+    // fprintf(stderr, "[-]malloc for %ld\n", size);
     // apply for memory
     ptr = mmap(NULL, actual_size, \
             PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -187,7 +187,7 @@ static void *uffd_handler_thread(void *arg)
 
         pf_addr = msg.arg.pagefault.address;
         target_va = (unsigned long long)get_page_start((void *)pf_addr);
-
+        // fprintf(stderr, "[-]uffd at %p\n", (void *)pf_addr);
         // 检查内存使用情况，进行swap
         if (sys->pt->all_using_pages < 0)
             handle_error("uffd_handler_thread: sys->pt->all_using_pages < 0");
