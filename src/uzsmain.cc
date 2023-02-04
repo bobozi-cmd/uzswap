@@ -84,7 +84,12 @@ void __attribute__ ((destructor)) uzs_fini(void)
     __libc_freeres();
     __gnu_cxx::__freeres();
 #endif
-
+    if (sys->pref.compress_times != 0)
+        fprintf(
+            stderr,
+            "average compress ratio = %lf\n",
+            sys->pref.count_ratio / sys->pref.compress_times
+        );
     clean_sys(sys);
 
     /* present result */
@@ -104,7 +109,7 @@ extern "C" void *malloc(size_t size) {
     }
     if (ptr != NULL)
         all_mem += size;
-    fprintf(stderr, "[-]malloc at %p for %ld\n", ptr, size);
+    // fprintf(stderr, "[-]malloc at %p for %ld\n", ptr, size);
 
     return ptr;
 }
@@ -114,7 +119,7 @@ void free(void* ptr)
 {
     if (sys == NULL || ptr == NULL)
         return __libc_free(ptr);
-    fprintf(stderr, "[-] free at %p\n", ptr);
+    // fprintf(stderr, "[-] free at %p\n", ptr);
 
     uzs_free(sys, ptr);
 }

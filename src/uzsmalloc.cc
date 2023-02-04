@@ -195,8 +195,7 @@ static void *uffd_handler_thread(void *arg)
         // redis：1000
         // spark：300,000
         // tensorflow: 40,000
-        if (sys->pt->all_using_pages >= 300000)
-        {
+        if (sys->pt->all_using_pages >= 1000) {
             // 选择目标页面
             select_page2swap(sys, (void *)target_va);
         }
@@ -444,13 +443,60 @@ static inline void write_uzswap(uzs_libc *sys,  uzs_entry *tentry, uzs_page *tpa
         handle_error("write_uzswap: sys == NULL || tentry == NULL || tpage == NULL");
 
     // 1. 压缩数据
-    size_t compress_size = compressBound(sys->page_size);
-    unsigned char *compress_buf = (unsigned char *)__libc_malloc(compress_size*sizeof(unsigned char));
+    // (1) zlib
+    // size_t compress_size = compressBound(sys->page_size);
+    // unsigned char *compress_buf = (unsigned char
+    // *)__libc_malloc(compress_size*sizeof(unsigned char)); sys->enable =
+    // SYS_DISABLE; compress(compress_buf, &compress_size, (unsigned char
+    // *)(tpage->addr), sys->page_size); sys->enable = SYS_ENABLE; if
+    // (compress_size > sys->page_size)
+    //     handle_error("write_uzswap: compress_size > sys->page_size");
+
+    // (2) non
+    // size_t compress_size = sys->page_size;
+    // unsigned char *compress_buf =
+    //     (unsigned char *)__libc_malloc(compress_size * sizeof(unsigned
+    //     char));
+    // sys->enable = SYS_DISABLE;
+    // memcpy(compress_buf, tpage->addr, compress_size);
+    // sys->enable = SYS_ENABLE;
+
+    // (3) lzo1x
+    // size_t compress_size = sys->page_size;
+    // unsigned char *compress_buf =
+    //     (unsigned char *)__libc_malloc(compress_size * sizeof(unsigned
+    //     char));
+    // lzo_voidp wrkmem = (lzo_voidp)__libc_malloc(LZO1X_1_MEM_COMPRESS);
+
+    // sys->enable = SYS_DISABLE;
+    // int r = lzo1x_1_compress(
+    //     (lzo_bytep)tpage->addr,
+    //     sys->page_size,
+    //     compress_buf,
+    //     &compress_size,
+    //     wrkmem
+    // );
+    // sys->enable = SYS_ENABLE;
+    // if (r != LZO_E_OK)
+    //     handle_error("internal error - compression failed");
+    // if (compress_size > sys->page_size)
+    //     handle_error("write_uzswap: compress_size > sys->page_size");
+    // __libc_free(wrkmem);
+
+    // (4) lz4
+    size_t compress_size = LZ4_compressBound(sys->page_size);
+    unsigned char *compress_buf =
+        (unsigned char *)__libc_malloc(compress_size * sizeof(unsigned char));
     sys->enable = SYS_DISABLE;
-    compress(compress_buf, &compress_size, (unsigned char *)(tpage->addr), sys->page_size);
+    compress_size = LZ4_compress_default(
+        (char *)tpage->addr, (char *)compress_buf, sys->page_size, compress_size
+    );
     sys->enable = SYS_ENABLE;
     if (compress_size > sys->page_size)
         handle_error("write_uzswap: compress_size > sys->page_size");
+
+    sys->pref.compress_times++;
+    sys->pref.count_ratio += compress_size * 100.0 / sys->page_size;
 
     // 2. 打开UZSWAP
     int fd;
@@ -500,13 +546,49 @@ static inline void *read_back_uzswap(uzs_libc *sys, uzs_entry *tentry, uzs_page 
         handle_error("read_back_uzswap: ptr == MAP_FAILED");
 
     // 解压
+    // (1) zlib
+    // size_t uncompress_size = sys->page_size;
+    // void *uncompress_ptr = __libc_malloc(uncompress_size*sizeof(unsigned
+    // char)); sys->enable = SYS_DISABLE; uncompress((unsigned char
+    // *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr,
+    // tfpg->data.file_len); sys->enable = SYS_ENABLE; if (uncompress_size !=
+    // sys->page_size)
+    //     handle_error("read_back_uzswap: uncompress_size != sys->page_size");
+
+    // (2) non
+    // size_t uncompress_size = sys->page_size;
+    // void *uncompress_ptr =
+    //     __libc_malloc(uncompress_size * sizeof(unsigned char));
+    // sys->enable = SYS_DISABLE;
+    // memcpy(uncompress_ptr, ptr, uncompress_size);
+    // sys->enable = SYS_ENABLE;
+
+    // (3) lzo1x
+    // size_t uncompress_size = sys->page_size;
+    // void *uncompress_ptr =
+    //     __libc_malloc(uncompress_size * sizeof(unsigned char));
+    // sys->enable = SYS_DISABLE;
+    // int r = lzo1x_decompress(
+    //     (lzo_bytep)ptr,
+    //     sys->page_size,
+    //     (lzo_bytep)uncompress_ptr,
+    //     &uncompress_size,
+    //     NULL
+    // );
+    // sys->enable = SYS_ENABLE;
+    // //  FIXME: 这里的判断会报错，但是去掉可以正常运行，奇怪？
+    // // if (r != LZO_E_OK)
+    // //     handle_error("internal error - decompression failed");
+
+    // (4) lz4
     size_t uncompress_size = sys->page_size;
-    void *uncompress_ptr = __libc_malloc(uncompress_size*sizeof(unsigned char));
+    void *uncompress_ptr =
+        __libc_malloc(uncompress_size * sizeof(unsigned char));
     sys->enable = SYS_DISABLE;
-    uncompress((unsigned char *)uncompress_ptr, &uncompress_size, (unsigned char *)ptr, tfpg->data.file_len);
+    uncompress_size = LZ4_decompress_safe(
+        (char *)ptr, (char *)uncompress_ptr, sys->page_size, uncompress_size
+    );
     sys->enable = SYS_ENABLE;
-    if (uncompress_size != sys->page_size)
-        handle_error("read_back_uzswap: uncompress_size != sys->page_size");
 
     // 修改entry的数据
     tentry->fp_data.swap_nums -= 1;

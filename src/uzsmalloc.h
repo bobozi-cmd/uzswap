@@ -4,6 +4,12 @@
 #define SYS_ENABLE  0
 #define SYS_DISABLE 1
 
+typedef struct PREF {
+    size_t compress_times = 0;
+    double count_ratio = 0.0;  // 百分制%
+
+} uzs_pref;
+
 typedef struct UZSLIBC{
 
     uzs_pagetable *pt;
@@ -13,6 +19,7 @@ typedef struct UZSLIBC{
     pthread_t thr;
     long page_size;
     int enable;
+    uzs_pref pref;
 
 } uzs_libc;
 
