@@ -1,0 +1,76 @@
+version: "1"
+
+# Pod name. Container will be named `pokey-uzswap-run` (or `pokey-uzswap-dev`).
+name: uzswap
+
+# Default to `run` mode (with `debug: true`) so `pokey up` provisions all
+# C++17 / compression / benchmark apt packages automatically and stays alive
+# for `pokey exec` experiments. Use `pokey up --mode dev` for VS Code Dev Container.
+mode: run
+
+base:
+  name: ubuntu24-cpp17
+  tag: latest
+  repo_url: "git@github.com:bobozi-cmd/pokeymans.git"
+  branch: "base-images"
+  raw_image: null
+
+logging:
+  enabled: true
+  host_dir: "~/.local/state/pokeymans/logs/${pod-name}"
+  container_dir: "/var/log/${pod-name}"
+
+resources:
+  gpus: null
+  shm_size: "2g"
+  network_mode: null
+
+perf:
+  enabled: true             # Injects SYS_PTRACE, PERFMON, and seccomp=unconfined
+  gpu_profiling: "false"    # CPU/memory experiments do not require GPU profiling
+  mount_host_perf: true     # Bind-mount host /usr/bin/perf to match host kernel
+  pid_host: false
+  profile_subdir: profiles  # /var/log/uzswap/profiles ($POKEY_PROFILE_DIR)
+
+run:
+  strategy: runtime
+  apt:
+    - liblz4-dev
+    - libzstd-dev
+    - liblzo2-dev
+    - zlib1g-dev
+    - libgtest-dev
+    - libbenchmark-dev
+    - numactl
+    - python3
+    - python3-pip
+    - redis-server
+    - redis-tools
+    - stress-ng
+  apt_mirror: null
+  pip: []
+  requirements_file: null
+  pip_index_url: null
+  env_file: null
+  env:
+    CXX_STANDARD: "17"
+    UZSWAP_WORKSPACE: "/workspace"
+  workdir: /workspace
+  entrypoint: ""
+  debug: true
+  ports: []
+  mounts:
+    - "./:/workspace"
+  cache_dir: null
+
+dev:
+  workspace_host: "."
+  workspace_container: "/workspace"
+  persist_home: true
+  remote_user: dev
+  ports: []
+  mounts: []
+  vscode_extensions:
+    - llvm-vs-code-extensions.vscode-clangd
+    - ms-vscode.cmake-tools
+    - vadimcn.vscode-lldb
