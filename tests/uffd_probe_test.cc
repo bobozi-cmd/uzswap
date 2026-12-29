@@ -1,0 +1,118 @@
+#include <gtest/gtest.h>
+#include <lz4.h>
+
+#include <atomic>
+#include <csignal>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <thread>
+#include <vector>
+
+#include "data_pattern.h"
+#include "sync_barrier.h"
+#include "uffd_utils.h"
+#include "uzswap/memory_region.h"
+
+namespace {
+
+using uzswap::kPageSize;
+using uzswap::MmapRegion;
+using uzswap::bench::Barrier;
+using uzswap::bench::DataPattern;
+using uzswap::uffd::UffdFd;
+
+TEST(UffdProbeTest, KernelFeatureSupport) {
+  UffdFd uffd(O_CLOEXEC | O_NONBLOCK,
+              UFFD_FEATURE_MOVE | UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_SIGBUS);
+  EXPECT_TRUE((uffd.features() & UFFD_FEATURE_MOVE) != 0);
+  EXPECT_TRUE((uffd.features() & UFFD_FEATURE_WP_ASYNC) != 0);
+  EXPECT_TRUE((uffd.features() & UFFD_FEATURE_SIGBUS) != 0);
+}
+
+TEST(UffdProbeTest, CopyAndMovePreservePageIntegrity) {
+  constexpr std::size_t kPages = 16;
+  constexpr std::size_t kBytes = kPages * kPageSize;
+
+  for (bool use_move : {false, true}) {
+    MmapRegion dst(kBytes);
+    MmapRegion src(kBytes);
+    for (std::size_t i = 0; i < kPages; ++i) {
+      uzswap::bench::fill_page(src.page_ptr(i), i, DataPattern::kHigh, 99);
+    }
+    ASSERT_EQ(::madvise(dst.data(), kBytes, MADV_DONTNEED), 0);
+    ASSERT_EQ(uzswap::uffd::count_resident_pages(dst.data(), kBytes), 0U);
+
+    UffdFd uffd(O_CLOEXEC | O_NONBLOCK, use_move ? UFFD_FEATURE_MOVE : 0);
+    uffd.register_range(dst.data(), kBytes, UFFDIO_REGISTER_MODE_MISSING);
+
+    std::atomic<bool> stop{false};
+    Barrier ready(2);
+    std::thread handler([&] {
+      ready.arrive_and_wait();
+      uffd_msg msg{};
+      while (!stop.load(std::memory_order_relaxed)) {
+        if (::read(uffd.fd(), &msg, sizeof(msg)) != static_cast<ssize_t>(sizeof(msg))) {
+          continue;
+        }
+        const uintptr_t addr = msg.arg.pagefault.address & ~(kPageSize - 1);
+        const std::size_t idx =
+            (addr - reinterpret_cast<uintptr_t>(dst.data())) / kPageSize;
+        int rc = use_move ? uffd.move_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx), kPageSize)
+                          : uffd.copy_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx), kPageSize);
+        EXPECT_EQ(rc, 0);
+      }
+    });
+
+    ready.arrive_and_wait();
+    for (std::size_t i = 0; i < kPages; ++i) {
+      EXPECT_TRUE(uzswap::bench::verify_page(dst.page_ptr(i), i)) << "use_move=" << use_move;
+    }
+    stop.store(true);
+    handler.join();
+    EXPECT_EQ(uzswap::uffd::count_resident_pages(dst.data(), kBytes), kPages);
+  }
+}
+
+TEST(UffdProbeTest, PagemapScanExactDirtyCount) {
+  constexpr std::size_t kPages = 256;
+  constexpr std::size_t kBytes = kPages * kPageSize;
+  MmapRegion reg(kBytes);
+  for (std::size_t i = 0; i < kPages; ++i) reg.page_ptr(i)[0] = 1;
+
+  UffdFd uffd(O_CLOEXEC | O_NONBLOCK, UFFD_FEATURE_WP_ASYNC);
+  uffd.register_range(reg.data(), kBytes,
+                      UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_WP);
+  uffd.writeprotect(reg.data(), kBytes, true);
+
+  std::size_t expected = 0;
+  for (std::size_t i = 0; i < kPages; i += 4) {
+    reg.page_ptr(i)[0] = 2;
+    ++expected;
+  }
+
+  int pm_fd = ::open("/proc/self/pagemap", O_RDONLY);
+  ASSERT_GE(pm_fd, 0);
+  std::vector<page_region> out(kPages);
+  pm_scan_arg arg{};
+  arg.size = sizeof(arg);
+  arg.flags = PM_SCAN_WP_MATCHING | PM_SCAN_CHECK_WPASYNC;
+  arg.start = reinterpret_cast<uint64_t>(reg.data());
+  arg.end = arg.start + kBytes;
+  arg.vec = reinterpret_cast<uint64_t>(out.data());
+  arg.vec_len = out.size();
+  arg.category_mask = PAGE_IS_WRITTEN;
+  arg.return_mask = PAGE_IS_WRITTEN;
+
+  long nreg = ::ioctl(pm_fd, PAGEMAP_SCAN, &arg);
+  ::close(pm_fd);
+  ASSERT_GE(nreg, 0);
+
+  std::size_t found = 0;
+  for (long i = 0; i < nreg; ++i) {
+    found += (out[i].end - out[i].start) / kPageSize;
+  }
+  EXPECT_EQ(found, expected);
+}
+
+}  // namespace

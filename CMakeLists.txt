@@ -44,6 +44,20 @@ target_link_libraries(uzswap_fault_probe PRIVATE
   uzswap_core
 )
 
+# Direction A (userfaultfd) overhead anatomy probe suite (Exp A1-A5)
+add_executable(uzswap_uffd_probe
+  bench/uffd_probe.cc
+)
+target_include_directories(uzswap_uffd_probe PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_uffd_probe PRIVATE
+  uzswap_core
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+)
+
 # Unit tests
 enable_testing()
 find_package(GTest REQUIRED)
@@ -64,6 +78,21 @@ target_link_libraries(uzswap_bench_test PRIVATE
 
 include(GoogleTest)
 gtest_discover_tests(uzswap_bench_test)
+
+add_executable(uzswap_uffd_test
+  tests/uffd_probe_test.cc
+)
+target_include_directories(uzswap_uffd_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_uffd_test PRIVATE
+  uzswap_core
+  GTest::gtest_main
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+)
+gtest_discover_tests(uzswap_uffd_test)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(
