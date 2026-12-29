@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
+#include <fstream>
 #include <linux/fs.h>
 #include <linux/userfaultfd.h>
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <sys/ioctl.h>
@@ -36,8 +38,30 @@ inline bool pin_current_thread_to_cpu(int cpu_id) noexcept {
   return ::pthread_setaffinity_np(::pthread_self(), sizeof(set), &set) == 0;
 }
 
+// Reads the aggregate x86 TLB shootdown interrupt count from /proc/interrupts.
+// Returns 0 if the TLB line is unavailable on this kernel/architecture.
+inline uint64_t read_tlb_shootdowns() noexcept {
+  std::ifstream in("/proc/interrupts");
+  if (!in) return 0;
+  std::string line;
+  while (std::getline(in, line)) {
+    std::istringstream iss(line);
+    std::string label;
+    if (!(iss >> label)) continue;
+    if (label == "TLB:") {
+      uint64_t sum = 0;
+      uint64_t val = 0;
+      while (iss >> val) sum += val;
+      return sum;
+    }
+  }
+  return 0;
+}
+
 class UffdFd {
  public:
+  static constexpr int kMaxEagainRetries = 1000;
+
   UffdFd() = default;
 
   explicit UffdFd(int flags, uint64_t requested_features = 0) {
@@ -131,12 +155,13 @@ class UffdFd {
     std::size_t done = 0; // actual bytes resolved
   };
 
-  // Handles partial completions and -EAGAIN retries cleanly.
+  // Handles partial completions and bounded -EAGAIN retries cleanly.
   ResolveResult copy_range(void* dst, const void* src, std::size_t len,
                            uint64_t mode = 0) const noexcept {
     ResolveResult res{};
     auto* d = static_cast<uint8_t*>(dst);
     const auto* s = static_cast<const uint8_t*>(src);
+    int eagain_retries = 0;
     while (res.done < len) {
       uffdio_copy c{};
       c.dst = reinterpret_cast<uint64_t>(d + res.done);
@@ -146,9 +171,13 @@ class UffdFd {
       int rc = ::ioctl(fd_, UFFDIO_COPY, &c);
       if (c.copy > 0) {
         res.done += static_cast<std::size_t>(c.copy);
+        eagain_retries = 0;
       }
       if (rc == 0) continue;
-      if (errno == EAGAIN) continue;
+      if (errno == EAGAIN && ++eagain_retries <= kMaxEagainRetries) {
+        ::sched_yield();
+        continue;
+      }
       res.rc = -1;
       res.err = errno;
       return res;
@@ -161,6 +190,7 @@ class UffdFd {
     ResolveResult res{};
     auto* d = static_cast<uint8_t*>(dst);
     auto* s = static_cast<uint8_t*>(src);
+    int eagain_retries = 0;
     while (res.done < len) {
       uffdio_move m{};
       m.dst = reinterpret_cast<uint64_t>(d + res.done);
@@ -170,9 +200,13 @@ class UffdFd {
       int rc = ::ioctl(fd_, UFFDIO_MOVE, &m);
       if (m.move > 0) {
         res.done += static_cast<std::size_t>(m.move);
+        eagain_retries = 0;
       }
       if (rc == 0) continue;
-      if (errno == EAGAIN) continue;
+      if (errno == EAGAIN && ++eagain_retries <= kMaxEagainRetries) {
+        ::sched_yield();
+        continue;
+      }
       res.rc = -1;
       res.err = errno;
       return res;
@@ -183,6 +217,7 @@ class UffdFd {
   ResolveResult zeropage_range(void* dst, std::size_t len, uint64_t mode = 0) const noexcept {
     ResolveResult res{};
     auto* d = static_cast<uint8_t*>(dst);
+    int eagain_retries = 0;
     while (res.done < len) {
       uffdio_zeropage z{};
       z.range.start = reinterpret_cast<uint64_t>(d + res.done);
@@ -191,9 +226,13 @@ class UffdFd {
       int rc = ::ioctl(fd_, UFFDIO_ZEROPAGE, &z);
       if (z.zeropage > 0) {
         res.done += static_cast<std::size_t>(z.zeropage);
+        eagain_retries = 0;
       }
       if (rc == 0) continue;
-      if (errno == EAGAIN) continue;
+      if (errno == EAGAIN && ++eagain_retries <= kMaxEagainRetries) {
+        ::sched_yield();
+        continue;
+      }
       res.rc = -1;
       res.err = errno;
       return res;
@@ -229,6 +268,37 @@ inline std::size_t count_resident_pages(void* base, std::size_t size_bytes) {
     if (c & 1U) ++res;
   }
   return res;
+}
+
+inline std::size_t scan_pagemap_written(void* base, std::size_t size_bytes, bool reset_wp) {
+  int pm_fd = ::open("/proc/self/pagemap", O_RDONLY);
+  if (pm_fd < 0) {
+    throw std::runtime_error(std::string("open(/proc/self/pagemap) failed: ") +
+                             std::strerror(errno));
+  }
+  const std::size_t num_pages = size_bytes / kPageSize;
+  std::vector<page_region> out(num_pages);
+  pm_scan_arg arg{};
+  arg.size = sizeof(arg);
+  arg.flags = PM_SCAN_CHECK_WPASYNC | (reset_wp ? PM_SCAN_WP_MATCHING : 0ULL);
+  arg.start = reinterpret_cast<uint64_t>(base);
+  arg.end = arg.start + size_bytes;
+  arg.vec = reinterpret_cast<uint64_t>(out.data());
+  arg.vec_len = out.size();
+  arg.category_mask = PAGE_IS_WRITTEN;
+  arg.return_mask = PAGE_IS_WRITTEN;
+
+  long nreg = ::ioctl(pm_fd, PAGEMAP_SCAN, &arg);
+  int err = errno;
+  ::close(pm_fd);
+  if (nreg < 0) {
+    throw std::runtime_error(std::string("PAGEMAP_SCAN failed: ") + std::strerror(err));
+  }
+  std::size_t found = 0;
+  for (long i = 0; i < nreg; ++i) {
+    found += (out[i].end - out[i].start) / kPageSize;
+  }
+  return found;
 }
 
 }  // namespace uzswap::uffd

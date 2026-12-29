@@ -77,6 +77,7 @@ def main() -> int:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
+    env_info = None
     for path in paths:
         with open(path) as f:
             d = json.load(f)
@@ -85,6 +86,8 @@ def main() -> int:
         exp = d.get("exp")
         if exp not in ("a1", "a2", "a3", "a4", "a5"):
             continue
+        if env_info is None and isinstance(d.get("group_config"), dict):
+            env_info = d["group_config"].get("env")
         by_exp[exp][d.get("case_tag", os.path.basename(path))].append(d)
 
     for exp, groups in by_exp.items():
@@ -96,19 +99,32 @@ def main() -> int:
                 return 1
 
     print("# Direction A (userfaultfd) Overhead Anatomy Summary\n")
+    if env_info:
+        print(
+            f"> Env: kernel=`{env_info.get('kernel')}` · governor=`{env_info.get('governor')}` · "
+            f"no_turbo=`{env_info.get('no_turbo')}` · THP=`{env_info.get('thp')}` · "
+            f"page-cluster=`{env_info.get('page_cluster')}`\n"
+        )
 
     # Exp A1
     if "a1" in by_exp:
         items = [r for grp in by_exp["a1"].values() for r in grp]
-        print(f"## Exp A1: Registration & Resident Hot-Path Tax (N={len(items)})\n")
+        print(f"## Exp A1: Registration, WP Arming, & Resident Hot-Path Tax (N={len(items)})\n")
         print(
-            f"- `UFFDIO_REGISTER` (1×512 MiB): **{med([r['registration_us']['single_512m_register'] for r in items]):.1f} µs** · "
+            f"- `UFFDIO_REGISTER` (1×512 MiB empty): **{med([r['registration_us']['single_512m_register'] for r in items]):.1f} µs** · "
             f"`UNREGISTER`: **{med([r['registration_us']['single_512m_unregister'] for r in items]):.1f} µs**"
         )
         print(
-            f"- `UFFDIO_REGISTER` (128×4 MiB): **{med([r['registration_us']['multi_128x4m_register'] for r in items]):.1f} µs** · "
-            f"`UNREGISTER`: **{med([r['registration_us']['multi_128x4m_unregister'] for r in items]):.1f} µs**\n"
+            f"- `UFFDIO_REGISTER` (128×4 MiB empty): **{med([r['registration_us']['multi_128x4m_register'] for r in items]):.1f} µs** · "
+            f"`UNREGISTER`: **{med([r['registration_us']['multi_128x4m_unregister'] for r in items]):.1f} µs**"
         )
+        if "populated_512m_writeprotect" in items[0]["registration_us"]:
+            print(
+                f"- Populated 512 MiB `MODE_WP REGISTER`: **{med([r['registration_us']['populated_512m_wp_register'] for r in items]):.1f} µs** · "
+                f"`UFFDIO_WRITEPROTECT`: **{med([r['registration_us']['populated_512m_writeprotect'] for r in items])/1000.0:.2f} ms**\n"
+            )
+        else:
+            print()
         print("| Variant | Read Ops/s | Read P50/P99 (µs) | First-Write Ops/s | First-Write P50/P99 (µs) | Steady-Write Ops/s | Steady-Write P50/P99 (µs) | MajFlt | Err |")
         print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for idx, vname in enumerate(("mmap_plain", "uffd_missing", "uffd_wp_async")):
@@ -126,28 +142,53 @@ def main() -> int:
 
     # Exp A2
     if "a2" in by_exp:
-        print("## Exp A2: Single-Page Fault 4-Stage Breakdown (Median across Repeats)\n")
-        print("| Mode | Wait Policy | N | Total P50 (µs) (Min–Max) | Total P99 (µs) | T_notify P50 (µs) | T_resolve P50 (µs) | T_resume P50 (µs) | Overlap (t3<t2) | Err |")
-        print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-        for tag in sorted(by_exp["a2"].keys()):
-            items = by_exp["a2"][tag]
-            r0 = items[0]
-            print(
-                f"| `{r0['mode']}` | `{r0['wait']}` | {len(items)} "
-                f"| {fmt_range([x['t_total_us']['p50'] for x in items])} "
-                f"| {med([x['t_total_us']['p99'] for x in items]):.2f} "
-                f"| {med([x['t_notify_us']['p50'] for x in items]):.2f} "
-                f"| {med([x['t_resolve_us']['p50'] for x in items]):.2f} "
-                f"| {med([x['t_resume_us']['p50'] for x in items]):.2f} "
-                f"| {med([x.get('overlap_t3_before_t2', 0) for x in items]):.0f}/{r0['samples']} "
-                f"| {sum(x['checksum_errors'] for x in items)} |"
-            )
-        print()
+        base_tags = [t for t in sorted(by_exp["a2"].keys()) if not t.startswith("a2gap__")]
+        gap_tags = [t for t in sorted(by_exp["a2"].keys()) if t.startswith("a2gap__")]
+        if base_tags:
+            print("## Exp A2: Single-Page Fault 4-Stage Breakdown (Median across Repeats)\n")
+            print("| Mode | Wait Policy | N | Total P50 (µs) (Min–Max) | With-Verify P50 (µs) | Total P99 (µs) | T_notify P50 | T_resolve P50 | T_resume P50 | Overlap | H-CPU (ms) | Err |")
+            print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+            for tag in base_tags:
+                items = by_exp["a2"][tag]
+                r0 = items[0]
+                wv = med([x.get("t_with_verify_us", {}).get("p50", 0.0) for x in items])
+                print(
+                    f"| `{r0['mode']}` | `{r0['wait']}` | {len(items)} "
+                    f"| {fmt_range([x['t_total_us']['p50'] for x in items])} "
+                    f"| {wv:.2f} "
+                    f"| {med([x['t_total_us']['p99'] for x in items]):.2f} "
+                    f"| {med([x['t_notify_us']['p50'] for x in items]):.2f} "
+                    f"| {med([x['t_resolve_us']['p50'] for x in items]):.2f} "
+                    f"| {med([x['t_resume_us']['p50'] for x in items]):.2f} "
+                    f"| {med([x.get('overlap_t3_before_t2', 0) for x in items]):.0f}/{r0['samples']} "
+                    f"| {med([x.get('handler_cpu_ms', 0.0) for x in items]):.1f} "
+                    f"| {sum(x['checksum_errors'] for x in items)} |"
+                )
+            print()
+        if gap_tags:
+            print("### Exp A2 Gap Sweep: `hybrid_spin` vs `blocking_poll` Inter-Fault Gap (`copy`)\n")
+            print("| Gap (µs) | Wait Policy | N | Total P50 (µs) | T_notify P50 (µs) | Handler CPU (ms) | Handler Polls | Err |")
+            print("| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
+            rows = []
+            for tag in gap_tags:
+                items = by_exp["a2"][tag]
+                r0 = items[0]
+                rows.append((r0.get("fault_gap_us", 0), r0["wait"], items))
+            for gap, wait, items in sorted(rows):
+                print(
+                    f"| {gap} | `{wait}` | {len(items)} "
+                    f"| {med([x['t_total_us']['p50'] for x in items]):.2f} "
+                    f"| {med([x['t_notify_us']['p50'] for x in items]):.2f} "
+                    f"| {med([x.get('handler_cpu_ms', 0.0) for x in items]):.1f} "
+                    f"| {med([x.get('handler_polls', 0) for x in items]):.0f} "
+                    f"| {sum(x['checksum_errors'] for x in items)} |"
+                )
+            print()
 
     # Exp A3
     if "a3" in by_exp:
         print("## Exp A3: Fixed-Working-Set Multi-Page Chunk Recovery & LZ4 Analysis (busy_poll_pinned)\n")
-        print("| Mode | LZ4 | Chunk | N | LZ4 Ratio | First-Byte P50 (µs) | Amortized Full-Chunk P50 (µs) | End-to-End BW (MB/s) | Handler Decomp P50 (µs) | Handler Ioctl P50 (µs) | Handler MinFlt | Err |")
+        print("| Mode | LZ4 | Chunk | N | LZ4 Ratio | First-Byte P50/P99 (µs) | Amortized Full-Chunk P50 (µs) | End-to-End BW (MB/s) | Handler Decomp P50 (µs) | Handler Ioctl P50 (µs) | Handler MinFlt | Err |")
         print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         a3_rows = []
         for tag, items in by_exp["a3"].items():
@@ -158,7 +199,7 @@ def main() -> int:
             decomp_s = f"{med([x['handler_decomp_p50_us'] for x in items]):.2f}" if lz4 else "-"
             print(
                 f"| `{mode}` | {'yes' if lz4 else 'no'} | {cp} ({cp*4}KB) | {len(items)} | {ratio_s} "
-                f"| {med([x['first_byte_p50_us'] for x in items]):.2f} "
+                f"| {med([x['first_byte_p50_us'] for x in items]):.2f} / {med([x['first_byte_p99_us'] for x in items]):.2f} "
                 f"| {med([x['per_page_full_util_p50_us'] for x in items]):.2f} "
                 f"| {med([x['end_to_end_bw_mb_s'] for x in items]):,.1f} "
                 f"| {decomp_s} "
@@ -170,28 +211,31 @@ def main() -> int:
 
     # Exp A4
     if "a4" in by_exp:
-        print("## Exp A4: Race-Free madvise(MADV_DONTNEED) & Dirty-Page (PAGE_IS_WRITTEN) Scan\n")
-        print("### Part 1: `madvise(MADV_DONTNEED)` Batch Size × Active Threads\n")
-        print("| Threads | Batch Pages | N | Total (ms / 64MiB) | Per-Page (µs) | Batch P50 (µs) | Batch P99 (µs) |")
-        print("| ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        print("## Exp A4: Race-Free madvise(MADV_DONTNEED), TLB Shootdowns, & Dirty-Page Scan\n")
+        print("### Part 1: `madvise(MADV_DONTNEED)` Batch Size × Threads × Noise Mode\n")
+        print("| Threads | Noise | Batch Pages | N | Total (ms / 64MiB) | Per-Page (µs) | Batch P50/P99 (µs) | TLB Shootdowns |")
+        print("| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
         madv_rows = []
         scan_by_dirty = collections.defaultdict(list)
+        wp_inter = None
         for tag, items in by_exp["a4"].items():
             r0 = items[0]
             dt = r0["dirty_tracking"]
+            if wp_inter is None and "wp_interaction" in r0:
+                wp_inter = r0["wp_interaction"]
             if dt["dirty_pct"] == 50:
-                madv_rows.append((r0["threads"], r0["batch_pages"], items))
-            if r0["threads"] == 1 and r0["batch_pages"] == 64:
+                madv_rows.append((r0["threads"], r0.get("noise_mode", "active"), r0["batch_pages"], items))
+            if r0["threads"] == 1 and r0["batch_pages"] == 64 and r0.get("noise_mode", "active") == "active":
                 scan_by_dirty[dt["dirty_pct"]].extend(items)
-        for t, bp, items in sorted(madv_rows):
+        for t, nm, bp, items in sorted(madv_rows):
             print(
-                f"| {t} | {bp} ({bp*4}KB) | {len(items)} "
+                f"| {t} | `{nm}` | {bp} ({bp*4}KB) | {len(items)} "
                 f"| {med([x['madvise']['total_us']/1000.0 for x in items]):.2f} "
                 f"| {med([x['madvise']['per_page_us'] for x in items]):.3f} "
-                f"| {med([x['madvise']['batch_p50_us'] for x in items]):.2f} "
-                f"| {med([x['madvise']['batch_p99_us'] for x in items]):.2f} |"
+                f"| {med([x['madvise']['batch_p50_us'] for x in items]):.2f} / {med([x['madvise']['batch_p99_us'] for x in items]):.2f} "
+                f"| {med([x['madvise'].get('tlb_shootdowns', 0) for x in items]):,.0f} |"
             )
-        print("\n### Part 2: `UFFD_FEATURE_WP_ASYNC` + `PAGEMAP_SCAN` Dirty-Page Tracking (512 MiB / 131,072 pages)\n")
+        print("\n### Part 2: `UFFD_FEATURE_WP_ASYNC` + `PAGEMAP_SCAN` Dirty-Page Tracking (512 MiB)\n")
         print("| Dirty % | N | Expected Dirty | Found Dirty | Read-Hot / Cold | Exact Set Match | Rescan Dirty | Scan Time (ms) | µs / 1K pages |")
         print("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for dp in sorted(scan_by_dirty.keys()):
@@ -209,26 +253,39 @@ def main() -> int:
                 f"| {med([x['dirty_tracking']['scan_ms'] for x in items]):.2f} "
                 f"| {med([x['dirty_tracking']['us_per_1k_pages'] for x in items]):.2f} |"
             )
+        if wp_inter:
+            print(
+                f"\n- **MISSING + WP_ASYNC Interaction**: plain `UFFDIO_COPY` dirty=`{wp_inter['plain_copy_dirty']}` · "
+                f"`UFFDIO_COPY_MODE_WP` before_write=`{wp_inter['mode_wp_copy_before_write']}` → after_write=`{wp_inter['mode_wp_copy_after_write']}` · "
+                f"`UFFDIO_MOVE` before_write=`{wp_inter['move_before_write']}`"
+            )
         print()
 
     # Exp A5
     if "a5" in by_exp:
-        print("## Exp A5: Multi-Threaded Concurrent Fault Scaling (`UFFDIO_MOVE`)\n")
-        print("| Topology | Fault T | Total T | N | Faults/s Median (Min–Max) | Faults/CPU-s | CPU User/Sys (ms) | Vol/Invol CSW | P50 (µs) | P99 (µs) | Err |")
-        print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        print("## Exp A5: Multi-Threaded Concurrent Fault Scaling\n")
+        print("| Topology | Mode | Wait | Pattern | Fault T | Total T | N | Faults/s Median (Min–Max) | Faults/CPU-s | CPU U/S (ms) | Vol/Invol CSW | EEXIST | P50/P99 (µs) | Err |")
+        print("| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         a5_rows = []
         for tag, items in by_exp["a5"].items():
             r0 = items[0]
-            a5_rows.append((r0["topology"], r0["threads"], items))
-        for topo, t, items in sorted(a5_rows):
+            a5_rows.append((
+                r0.get("access_pattern", "disjoint"),
+                r0["topology"],
+                r0["mode"],
+                r0.get("wait", "blocking_poll"),
+                r0["threads"],
+                items,
+            ))
+        for pat, topo, mode, wait, t, items in sorted(a5_rows):
             print(
-                f"| `{topo}` | {t} | {items[0]['total_threads']} | {len(items)} "
+                f"| `{topo}` | `{mode}` | `{wait}` | `{pat}` | {t} | {items[0]['total_threads']} | {len(items)} "
                 f"| {fmt_range([x['faults_per_sec'] for x in items], '{:,.0f}')} "
                 f"| {med([x['faults_per_cpu_s'] for x in items]):,.0f} "
-                f"| {med([x['user_ms'] for x in items]):.1f} / {med([x['sys_ms'] for x in items]):.1f} "
-                f"| {med([x['nvcsw'] for x in items]):,.0f} / {med([x['nivcsw'] for x in items]):,.0f} "
-                f"| {med([x['p50_us'] for x in items]):.2f} "
-                f"| {med([x['p99_us'] for x in items]):.2f} "
+                f"| {med([x['user_ms'] for x in items]):.1f}/{med([x['sys_ms'] for x in items]):.1f} "
+                f"| {med([x['nvcsw'] for x in items]):,.0f}/{med([x['nivcsw'] for x in items]):,.0f} "
+                f"| {med([x.get('eexist_count', 0) for x in items]):,.0f} "
+                f"| {med([x['p50_us'] for x in items]):.2f} / {med([x['p99_us'] for x in items]):.2f} "
                 f"| {sum(x['checksum_errors'] for x in items)} |"
             )
         print()

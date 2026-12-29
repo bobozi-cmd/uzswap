@@ -2,9 +2,8 @@
 set -euo pipefail
 
 # Runs all 5 Direction A (userfaultfd) overhead anatomy experiments (Exp A1-A5)
-# inside pokey-uzswap-run (or directly inside the container when IN_CONTAINER=1).
-# Protects non-empty OUT_DIR, writes bare filenames to manifest.txt, and validates
-# full config_fingerprint (including binary SHA256 and all parameters) on RESUME=1.
+# inside pokey-uzswap-run. Protects non-empty OUT_DIR, writes bare filenames to
+# manifest.txt, and records full config_fingerprint including host/kernel env.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -12,8 +11,9 @@ PROBE_BIN="${PROBE_BIN:-${REPO_DIR}/build/uzswap_uffd_probe}"
 
 REPEATS="${REPEATS:-5}"
 A2_SAMPLES="${A2_SAMPLES:-4096}"
-A3_TOTAL_MB="${A3_TOTAL_MB:-64}"
-A5_FAULTS_PER_THREAD="${A5_FAULTS_PER_THREAD:-2048}"
+A2_GAP_SAMPLES="${A2_GAP_SAMPLES:-512}"
+A3_TOTAL_MB="${A3_TOTAL_MB:-128}"
+A5_FAULTS_PER_THREAD="${A5_FAULTS_PER_THREAD:-8192}"
 WORKING_SET_MB="${WORKING_SET_MB:-512}"
 
 RUN_ID="${RUN_ID:-uffd-$(date +%Y%m%d-%H%M%S)}"
@@ -34,6 +34,13 @@ fi
 
 BIN_SHA="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:16])' "${PROBE_BIN}")"
 
+# Capture system/kernel environment for config_fingerprint (P1-1)
+ENV_KERNEL="$(uname -r)"
+ENV_THP="$(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null || echo unknown)"
+ENV_GOVERNOR="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown)"
+ENV_NO_TURBO="$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || echo unknown)"
+ENV_PAGE_CLUSTER="$(cat /proc/sys/vm/page-cluster 2>/dev/null || echo unknown)"
+
 run_probe() {
   local tag="$1"
   local rep="$2"
@@ -41,18 +48,25 @@ run_probe() {
   local seed=$((42 + rep))
   local fname="${tag}__r${rep}.json"
   local out_file="${OUT_DIR}/${fname}"
-  # Always store bare filename so relative OUT_DIR never doubles (e.g. out/out/...)
   echo "${fname}" >> "${MANIFEST_FILE}"
 
   if [[ "${RESUME:-0}" == "1" && -s "${out_file}" ]]; then
-    if python3 - "${out_file}" "${tag}" "${rep}" "${seed}" "${BIN_SHA}" "$@" <<'PY'
+    if python3 - "${out_file}" "${tag}" "${rep}" "${seed}" "${BIN_SHA}" \
+      "${ENV_KERNEL}" "${ENV_THP}" "${ENV_GOVERNOR}" "${ENV_NO_TURBO}" "${ENV_PAGE_CLUSTER}" "$@" <<'PY'
 import json, sys
-out_file, tag, rep_s, seed_s, sha = sys.argv[1:6]
-cli_args = sys.argv[6:]
+out_file, tag, rep_s, seed_s, sha, kern, thp, gov, no_turbo, pc = sys.argv[1:11]
+cli_args = sys.argv[11:]
 expected_gc = {
     "case_tag": tag,
     "bin_sha256": sha,
     "cli_args": cli_args,
+    "env": {
+        "kernel": kern,
+        "thp": thp,
+        "governor": gov,
+        "no_turbo": no_turbo,
+        "page_cluster": pc,
+    },
 }
 expected_fp = {
     "group_config": expected_gc,
@@ -77,15 +91,23 @@ PY
   echo "[run] ${tag}__r${rep}"
   local raw_json
   raw_json="$("${PROBE_BIN}" "$@" --seed "${seed}")"
-  python3 - "${tag}" "${rep}" "${seed}" "${BIN_SHA}" "${out_file}" "${raw_json}" "$@" <<'PY'
+  python3 - "${tag}" "${rep}" "${seed}" "${BIN_SHA}" "${out_file}" "${raw_json}" \
+    "${ENV_KERNEL}" "${ENV_THP}" "${ENV_GOVERNOR}" "${ENV_NO_TURBO}" "${ENV_PAGE_CLUSTER}" "$@" <<'PY'
 import json, sys
-tag, rep_s, seed_s, sha, out_file, raw = sys.argv[1:7]
-cli_args = sys.argv[7:]
+tag, rep_s, seed_s, sha, out_file, raw, kern, thp, gov, no_turbo, pc = sys.argv[1:12]
+cli_args = sys.argv[12:]
 d = json.loads(raw)
 gc = {
     "case_tag": tag,
     "bin_sha256": sha,
     "cli_args": cli_args,
+    "env": {
+        "kernel": kern,
+        "thp": thp,
+        "governor": gov,
+        "no_turbo": no_turbo,
+        "page_cluster": pc,
+    },
 }
 d["case_tag"] = tag
 d["repeat"] = int(rep_s)
@@ -102,14 +124,14 @@ with open(out_file, "w") as f:
 PY
 }
 
-echo "=== uzswap Direction A (uffd) Overhead Anatomy: ${RUN_ID} (repeats=${REPEATS}, bin=${BIN_SHA}) ==="
+echo "=== uzswap Direction A (uffd) Overhead Anatomy: ${RUN_ID} (repeats=${REPEATS}, bin=${BIN_SHA}, gov=${ENV_GOVERNOR}, no_turbo=${ENV_NO_TURBO}) ==="
 
-# Exp A1: Registration & Resident Hot-Path Tax
+# Exp A1: Registration, WP Arming, & Resident Hot-Path Tax
 for ((rep=1; rep<=REPEATS; rep++)); do
   run_probe "a1__ws${WORKING_SET_MB}" "${rep}" --exp a1 --working-set-mb "${WORKING_SET_MB}"
 done
 
-# Exp A2: Single-Page Fault 4-Stage Breakdown
+# Exp A2: Single-Page Fault 4-Stage Breakdown + sigbus_copy_lz4
 for mode in zeropage copy move; do
   for wait in blocking_poll hybrid_spin busy_poll_pinned; do
     for ((rep=1; rep<=REPEATS; rep++)); do
@@ -117,9 +139,19 @@ for mode in zeropage copy move; do
     done
   done
 done
-for mode in sigbus_copy sigbus_move; do
+for mode in sigbus_copy sigbus_move sigbus_copy_lz4; do
   for ((rep=1; rep<=REPEATS; rep++)); do
     run_probe "a2__${mode}__sigbus_inline" "${rep}" --exp a2 --mode "${mode}" --samples "${A2_SAMPLES}"
+  done
+done
+
+# Exp A2 Gap Sweep: hybrid_spin vs blocking_poll across inter-fault gaps (P0-4)
+for gap in 0 10 50 200 1000; do
+  for wait in hybrid_spin blocking_poll; do
+    for ((rep=1; rep<=REPEATS; rep++)); do
+      run_probe "a2gap__copy__${wait}__g${gap}" "${rep}" \
+        --exp a2 --mode copy --wait "${wait}" --samples "${A2_GAP_SAMPLES}" --fault-gap-us "${gap}"
+    done
   done
 done
 
@@ -136,31 +168,60 @@ for mode in copy move; do
   done
 done
 
-# Exp A4: Race-Free madvise(MADV_DONTNEED) & Dirty-Page (PAGE_IS_WRITTEN) Scan
+# Exp A4: Race-Free madvise(MADV_DONTNEED) with TLB IPI Counter + Dirty Scan + WP Interaction
 for threads in 1 4 8; do
   for bp in 1 4 16 64 256; do
     for ((rep=1; rep<=REPEATS; rep++)); do
-      run_probe "a4__t${threads}__bp${bp}__d50" "${rep}" \
-        --exp a4 --threads "${threads}" --batch-pages "${bp}" \
+      run_probe "a4__t${threads}__bp${bp}__d50__active" "${rep}" \
+        --exp a4 --threads "${threads}" --batch-pages "${bp}" --noise-mode active \
         --working-set-mb "${WORKING_SET_MB}" --dirty-pct 50
     done
   done
 done
+# Sleeping-threads control at 4T (in mm_cpumask, no active SMT/CPU contention)
+for bp in 1 64; do
+  for ((rep=1; rep<=REPEATS; rep++)); do
+    run_probe "a4__t4__bp${bp}__d50__sleeping" "${rep}" \
+      --exp a4 --threads 4 --batch-pages "${bp}" --noise-mode sleeping \
+      --working-set-mb "${WORKING_SET_MB}" --dirty-pct 50
+  done
+done
 for dp in 10 100; do
   for ((rep=1; rep<=REPEATS; rep++)); do
-    run_probe "a4__t1__bp64__d${dp}" "${rep}" \
-      --exp a4 --threads 1 --batch-pages 64 \
+    run_probe "a4__t1__bp64__d${dp}__active" "${rep}" \
+      --exp a4 --threads 1 --batch-pages 64 --noise-mode active \
       --working-set-mb "${WORKING_SET_MB}" --dirty-pct "${dp}"
   done
 done
 
-# Exp A5: Multi-Threaded Concurrent Fault Scaling across 4 Topologies
-for topo in single_fd_1h single_fd_nh sharded_fd sigbus; do
-  for threads in 1 2 4 8; do
+# Exp A5: Multi-Threaded Concurrent Fault Scaling using COPY across Wait Policies & Access Patterns
+for topo in single_fd_1h single_fd_nh sharded_fd; do
+  for wait in blocking_poll hybrid_spin; do
+    for threads in 1 2 4 8; do
+      for ((rep=1; rep<=REPEATS; rep++)); do
+        run_probe "a5__${topo}__copy__${wait}__disjoint__t${threads}" "${rep}" \
+          --exp a5 --topology "${topo}" --mode copy --wait "${wait}" \
+          --access-pattern disjoint --threads "${threads}" --samples "${A5_FAULTS_PER_THREAD}"
+      done
+    done
+  done
+done
+for threads in 1 2 4 8; do
+  for ((rep=1; rep<=REPEATS; rep++)); do
+    run_probe "a5__sigbus__copy__sigbus_inline__disjoint__t${threads}" "${rep}" \
+      --exp a5 --topology sigbus --mode copy --access-pattern disjoint \
+      --threads "${threads}" --samples "${A5_FAULTS_PER_THREAD}"
+  done
+done
+# Shared-region random access contention test (breaks 1:1 thread-to-shard affinity!)
+for topo in sharded_fd sigbus; do
+  for threads in 4 8; do
+    wait_arg="hybrid_spin"
+    [[ "${topo}" == "sigbus" ]] && wait_arg="sigbus_inline"
     for ((rep=1; rep<=REPEATS; rep++)); do
-      run_probe "a5__${topo}__move__t${threads}" "${rep}" \
-        --exp a5 --topology "${topo}" --mode move --threads "${threads}" \
-        --samples "${A5_FAULTS_PER_THREAD}"
+      run_probe "a5__${topo}__copy__${wait_arg}__shared_random__t${threads}" "${rep}" \
+        --exp a5 --topology "${topo}" --mode copy --wait "${wait_arg}" \
+        --access-pattern shared_random --threads "${threads}" --samples "${A5_FAULTS_PER_THREAD}"
     done
   done
 done

@@ -140,17 +140,17 @@ kv = {args[i]: args[i+1] for i in range(0, len(args), 2)}
 exp = kv["--exp"]
 if exp == "a1":
     out = {"exp":"a1","working_set_mb":512,"num_pages":1,
-           "registration_us":{"single_512m_register":1.0,"single_512m_unregister":1.0,"multi_128x4m_register":1.0,"multi_128x4m_unregister":1.0},
+           "registration_us":{"single_512m_register":1.0,"single_512m_unregister":1.0,"multi_128x4m_register":1.0,"multi_128x4m_unregister":1.0,"populated_512m_wp_register":10.0,"populated_512m_writeprotect":5000.0},
            "hot_path":[{"variant":v,"read_ops_s":1.0,"read_p50_us":1.0,"read_p99_us":1.0,"first_write_ops_s":1.0,"first_write_p50_us":1.0,"first_write_p99_us":1.0,"steady_write_ops_s":1.0,"steady_write_p50_us":1.0,"steady_write_p99_us":1.0,"majflt":0,"checksum_errors":0} for v in ("mmap_plain","uffd_missing","uffd_wp_async")]}
 elif exp == "a2":
-    out = {"exp":"a2","mode":kv["--mode"],"wait":kv.get("--wait","sigbus_inline"),"samples":int(kv["--samples"]),"overlap_t3_before_t2":0,"checksum_errors":0,
-           "t_total_us":{"mean":1.0,"p50":1.0,"p90":1.0,"p99":1.0},"t_notify_us":{"mean":1.0,"p50":1.0,"p99":1.0},"t_resolve_us":{"mean":1.0,"p50":1.0,"p99":1.0},"t_resume_us":{"mean":1.0,"p50":1.0,"p99":1.0}}
+    out = {"exp":"a2","mode":kv["--mode"],"wait":kv.get("--wait","sigbus_inline"),"fault_gap_us":int(kv.get("--fault-gap-us","0")),"samples":int(kv["--samples"]),"overlap_t3_before_t2":0,"handler_cpu_ms":1.0,"handler_polls":0,"checksum_errors":0,
+           "t_total_us":{"mean":1.0,"p50":1.0,"p90":1.0,"p99":1.0},"t_with_verify_us":{"p50":1.2,"p99":1.5},"t_notify_us":{"mean":1.0,"p50":1.0,"p99":1.0},"t_resolve_us":{"mean":1.0,"p50":1.0,"p99":1.0},"t_resume_us":{"mean":1.0,"p50":1.0,"p99":1.0}}
 elif exp == "a3":
-    out = {"exp":"a3","mode":kv["--mode"],"wait":kv["--wait"],"a3_total_mb":int(kv["--a3-total-mb"]),"chunk_pages":int(kv["--chunk-pages"]),"chunk_kb":4,"with_lz4":kv["--with-lz4"]=="1","chunk_lz4_ratio":5.9,"num_chunks":1,"elapsed_ms":1.0,"end_to_end_bw_mb_s":1000.0,"first_byte_p50_us":3.0,"first_byte_p99_us":4.0,"first_byte_mean_us":3.0,"per_page_full_util_p50_us":3.0,"per_page_full_util_mean_us":3.0,"handler_decomp_p50_us":0.5,"handler_ioctl_p50_us":1.5,"handler_minflt":0,"checksum_errors":0}
+    out = {"exp":"a3","mode":kv["--mode"],"wait":kv["--wait"],"a3_total_mb":int(kv["--a3-total-mb"]),"chunk_pages":int(kv["--chunk-pages"]),"chunk_kb":4,"with_lz4":kv["--with-lz4"]=="1","chunk_lz4_ratio":5.9,"num_chunks":1,"elapsed_ms":1.0,"end_to_end_bw_mb_s":1000.0,"first_byte_p50_us":3.0,"first_byte_p99_us":4.0,"first_byte_mean_us":3.0,"per_page_full_util_p50_us":3.0,"per_page_full_util_mean_us":3.0,"handler_decomp_p50_us":0.5,"handler_ioctl_p50_us":1.5,"handler_minflt":0,"handler_cpu_ms":1.0,"checksum_errors":0}
 elif exp == "a4":
-    out = {"exp":"a4","threads":int(kv["--threads"]),"batch_pages":int(kv["--batch-pages"]),"madvise":{"evict_pages":1,"total_us":1000.0,"per_page_us":1.0,"batch_p50_us":1.0,"batch_p99_us":1.0},"dirty_tracking":{"working_set_mb":512,"dirty_pct":int(kv["--dirty-pct"]),"expected_dirty":10,"read_hot_pages":5,"cold_pages":5,"written_pages_found":10,"exact_set_match":True,"rescan_dirty_found":0,"scan_ms":1.0,"us_per_1k_pages":1.0}}
+    out = {"exp":"a4","threads":int(kv["--threads"]),"batch_pages":int(kv["--batch-pages"]),"noise_mode":kv.get("--noise-mode","active"),"madvise":{"evict_pages":1,"total_us":1000.0,"per_page_us":1.0,"batch_p50_us":1.0,"batch_p99_us":1.0,"tlb_shootdowns":100},"dirty_tracking":{"working_set_mb":512,"dirty_pct":int(kv["--dirty-pct"]),"expected_dirty":10,"read_hot_pages":5,"cold_pages":5,"written_pages_found":10,"exact_set_match":True,"rescan_dirty_found":0,"scan_ms":1.0,"us_per_1k_pages":1.0},"wp_interaction":{"plain_copy_dirty":1,"mode_wp_copy_before_write":0,"mode_wp_copy_after_write":1,"move_before_write":1}}
 else:
-    out = {"exp":"a5","topology":kv["--topology"],"mode":kv["--mode"],"threads":int(kv["--threads"]),"total_threads":int(kv["--threads"])+1,"total_faults":1,"elapsed_ms":1.0,"faults_per_sec":1000.0,"faults_per_cpu_s":500.0,"user_ms":1.0,"sys_ms":1.0,"nvcsw":1,"nivcsw":0,"p50_us":1.0,"p99_us":1.0,"p999_us":1.0,"checksum_errors":0}
+    out = {"exp":"a5","topology":kv["--topology"],"mode":kv["--mode"],"wait":kv.get("--wait","sigbus_inline"),"access_pattern":kv.get("--access-pattern","disjoint"),"threads":int(kv["--threads"]),"total_threads":int(kv["--threads"])+1,"total_faults":1,"elapsed_ms":1.0,"faults_per_sec":1000.0,"faults_per_cpu_s":500.0,"user_ms":1.0,"sys_ms":1.0,"nvcsw":1,"nivcsw":0,"eexist_count":0,"p50_us":1.0,"p99_us":1.0,"p999_us":1.0,"checksum_errors":0}
 print(json.dumps(out))
 """
         with open(mock_probe, "w") as f:

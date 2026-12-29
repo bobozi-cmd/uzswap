@@ -168,4 +168,43 @@ TEST(UffdProbeTest, ResolveRangeHandlesMultiPageAndInvalidError) {
   EXPECT_EQ(r_dup.err, EEXIST);
 }
 
+TEST(UffdProbeTest, MissingAndWpAsyncCopyModeWpBehavior) {
+  // Regression test for PR #3 Round-2 P1-4:
+  // Verify how MISSING + WP_ASYNC interacts with UFFDIO_COPY, UFFDIO_COPY_MODE_WP, and UFFDIO_MOVE.
+  constexpr std::size_t kPages = 8;
+  constexpr std::size_t kBytes = kPages * kPageSize;
+
+  MmapRegion dst(kBytes);
+  MmapRegion src(kBytes);
+  for (std::size_t i = 0; i < kPages; ++i) {
+    uzswap::bench::fill_page(src.page_ptr(i), i, DataPattern::kHigh, 55);
+  }
+  ASSERT_EQ(::madvise(dst.data(), kBytes, MADV_DONTNEED), 0);
+
+  UffdFd uffd(O_CLOEXEC | O_NONBLOCK, UFFD_FEATURE_WP_ASYNC | UFFD_FEATURE_MOVE);
+  uffd.register_range(dst.data(), kBytes,
+                      UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_WP);
+
+  // 1. Plain UFFDIO_COPY (without UFFDIO_COPY_MODE_WP) installs page without uffd-wp bit,
+  //    so PAGEMAP_SCAN(PAGE_IS_WRITTEN) reports it as dirty immediately.
+  auto r_plain = uffd.copy_range(dst.page_ptr(0), src.page_ptr(0), kPageSize, 0);
+  ASSERT_EQ(r_plain.rc, 0);
+  EXPECT_EQ(uzswap::uffd::scan_pagemap_written(dst.page_ptr(0), kPageSize, false), 1U);
+
+  // 2. UFFDIO_COPY with UFFDIO_COPY_MODE_WP installs page write-protected,
+  //    so PAGEMAP_SCAN reports 0 dirty until the application actually writes to it!
+  auto r_wp = uffd.copy_range(dst.page_ptr(1), src.page_ptr(1), kPageSize, UFFDIO_COPY_MODE_WP);
+  ASSERT_EQ(r_wp.rc, 0);
+  EXPECT_EQ(uzswap::uffd::scan_pagemap_written(dst.page_ptr(1), kPageSize, false), 0U);
+  // Read does not mark dirty
+  volatile uint8_t b = dst.page_ptr(1)[0];
+  (void)b;
+  EXPECT_EQ(uzswap::uffd::scan_pagemap_written(dst.page_ptr(1), kPageSize, false), 0U);
+  // Write flips PAGE_IS_WRITTEN to 1
+  dst.page_ptr(1)[0] = 0xAA;
+  EXPECT_EQ(uzswap::uffd::scan_pagemap_written(dst.page_ptr(1), kPageSize, true), 1U);
+  // After reset, rescan is 0
+  EXPECT_EQ(uzswap::uffd::scan_pagemap_written(dst.page_ptr(1), kPageSize, false), 0U);
+}
+
 }  // namespace
