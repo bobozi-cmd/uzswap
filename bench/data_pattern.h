@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -11,8 +12,8 @@
 namespace uzswap::bench {
 
 enum class DataPattern {
-  kHigh,            // ~4x-8x compressible structured template + unique page salt
-  kMedium,          // ~2x compressible (50% structured + 50% pseudo-random)
+  kHigh,            // Calibrated ~4.5x-5.5x (within 4x-6x target) LZ4 ratio
+  kMedium,          // Calibrated ~2.0x (within 1.8x-2.3x target) LZ4 ratio
   kIncompressible,  // ~1.0x pseudo-random bytes
 };
 
@@ -50,12 +51,18 @@ inline uint64_t splitmix64(uint64_t& x) noexcept {
   return z ^ (z >> 31);
 }
 
+// Derive independent 64-bit stream seeds from (base_seed, thread_id, stream_tag).
+inline uint64_t derive_seed(uint64_t base_seed, uint64_t thread_id, uint64_t stream_tag) noexcept {
+  uint64_t x = base_seed ^ (thread_id * 0x9e3779b97f4a7c15ULL) ^
+               (stream_tag * 0xbf58476d1ce4e5b9ULL);
+  return splitmix64(x);
+}
+
 // Fast 64-bit checksum over sampled words + header fields so reads catch corruption
 // without dominating pure RAM benchmark CPU time.
 inline uint64_t compute_page_checksum(const uint8_t* page, uint64_t page_id,
                                       uint64_t version) noexcept {
   uint64_t h = kPageMagic ^ (page_id * 0x9e3779b97f4a7c15ULL) ^ (version * 0xbf58476d1ce4e5b9ULL);
-  // Sample 8 cacheline-spaced 64-bit words across the 4KB page
   for (std::size_t off = sizeof(PageHeader); off < kPageSize; off += 512) {
     uint64_t w = 0;
     std::memcpy(&w, page + off, sizeof(w));
@@ -64,7 +71,7 @@ inline uint64_t compute_page_checksum(const uint8_t* page, uint64_t page_id,
   return h;
 }
 
-// Fill a 4KB page with the requested compressibility pattern.
+// Fill a 4KB page with the requested calibrated compressibility pattern.
 // Guarantees non-same-filled content so Linux zswap cannot bypass compression
 // via its same_filled_pages shortcut.
 inline void fill_page(uint8_t* page, uint64_t page_id, DataPattern pattern,
@@ -80,38 +87,27 @@ inline void fill_page(uint8_t* page, uint64_t page_id, DataPattern pattern,
   const std::size_t payload_start = sizeof(PageHeader);
   const std::size_t payload_len = kPageSize - payload_start;
 
+  // Calibrated incompressible tail bytes (8-byte aligned) to hit target LZ4 ratios:
+  // - kHigh:   ~640 B random + ~3424 B JSON template => ~820 B compressed => ~5.0x (4.0x-6.0x)
+  // - kMedium: ~1800 B random + ~2264 B JSON template => ~2000 B compressed => ~2.05x (1.8x-2.3x)
+  // - kIncompressible: 100% pseudo-random => ~1.00x
+  std::size_t random_bytes = payload_len;
   if (pattern == DataPattern::kHigh) {
-    // Repeat structured JSON template; inject small per-page variation every 512B
-    // so pages aren't identical while preserving ~4x-8x LZ4 compressibility.
-    std::size_t pos = payload_start;
-    while (pos < kPageSize) {
-      std::size_t n = std::min(kTplLen, kPageSize - pos);
-      std::memcpy(page + pos, kTemplate, n);
-      pos += n;
-    }
-    uint64_t salt = splitmix64(rng);
-    std::memcpy(page + payload_start + 64, &salt, sizeof(salt));
+    random_bytes = 640;
   } else if (pattern == DataPattern::kMedium) {
-    // First half structured template (~highly compressible), second half pseudo-random (~1.0x)
-    // => overall ~2x compression ratio.
-    const std::size_t split = payload_start + payload_len / 2;
-    std::size_t pos = payload_start;
-    while (pos < split) {
-      std::size_t n = std::min(kTplLen, split - pos);
-      std::memcpy(page + pos, kTemplate, n);
-      pos += n;
-    }
-    for (std::size_t off = split; off + sizeof(uint64_t) <= kPageSize; off += sizeof(uint64_t)) {
-      uint64_t v = splitmix64(rng);
-      std::memcpy(page + off, &v, sizeof(v));
-    }
-  } else {
-    // Fully incompressible pseudo-random bytes
-    for (std::size_t off = payload_start; off + sizeof(uint64_t) <= kPageSize;
-         off += sizeof(uint64_t)) {
-      uint64_t v = splitmix64(rng);
-      std::memcpy(page + off, &v, sizeof(v));
-    }
+    random_bytes = 1800;
+  }
+
+  const std::size_t split = kPageSize - random_bytes;
+  std::size_t pos = payload_start;
+  while (pos < split) {
+    std::size_t n = std::min(kTplLen, split - pos);
+    std::memcpy(page + pos, kTemplate, n);
+    pos += n;
+  }
+  for (std::size_t off = split; off + sizeof(uint64_t) <= kPageSize; off += sizeof(uint64_t)) {
+    uint64_t v = splitmix64(rng);
+    std::memcpy(page + off, &v, sizeof(v));
   }
 
   PageHeader hdr{};
@@ -138,7 +134,6 @@ inline void mutate_page(uint8_t* page, uint64_t expected_page_id) noexcept {
   PageHeader hdr{};
   std::memcpy(&hdr, page, sizeof(hdr));
   hdr.version += 1;
-  // Touch one payload word (keep compressibility intact)
   uint64_t word = 0;
   std::memcpy(&word, page + sizeof(PageHeader), sizeof(word));
   word ^= 0x0101010101010101ULL;

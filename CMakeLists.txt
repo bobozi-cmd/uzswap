@@ -33,6 +33,17 @@ target_link_libraries(uzswap_bench PRIVATE
   Threads::Threads
 )
 
+# Controlled single-page resident vs fault-in latency probe
+add_executable(uzswap_fault_probe
+  bench/fault_probe.cc
+)
+target_include_directories(uzswap_fault_probe PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+)
+target_link_libraries(uzswap_fault_probe PRIVATE
+  uzswap_core
+)
+
 # Unit tests
 enable_testing()
 find_package(GTest REQUIRED)

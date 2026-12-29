@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -9,7 +10,6 @@
 #include <memory>
 #include <mutex>
 #include <random>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <sys/resource.h>
@@ -24,6 +24,31 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+// Simple reusable C++17 barrier (std::barrier is C++20).
+class Barrier {
+ public:
+  explicit Barrier(std::size_t count) : threshold_(count), count_(count) {}
+
+  void arrive_and_wait() {
+    std::unique_lock<std::mutex> lk(mu_);
+    const std::size_t gen = generation_;
+    if (--count_ == 0) {
+      ++generation_;
+      count_ = threshold_;
+      cv_.notify_all();
+    } else {
+      cv_.wait(lk, [&] { return gen != generation_; });
+    }
+  }
+
+ private:
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::size_t threshold_;
+  std::size_t count_;
+  std::size_t generation_ = 0;
+};
 
 enum class Workload {
   kSeqRead,
@@ -58,7 +83,9 @@ struct BenchConfig {
   Workload workload = Workload::kRandZipf;
   uzswap::bench::DataPattern pattern = uzswap::bench::DataPattern::kHigh;
   std::size_t threads = 1;
-  std::size_t ops = 100000;
+  std::size_t warmup_ops = 0;  // 0 => default to num_pages for steady-state warmup
+  bool warmup_ops_set = false;
+  std::size_t ops = 262144;
   double zipf_alpha = 0.99;
   double write_ratio = 0.2;
   uint64_t seed = 42;
@@ -75,8 +102,9 @@ void print_usage(const char* prog) {
       << "  --working-set-mb <N>    Working set size in MiB (default: 512)\n"
       << "  --workload <name>       seq_read | seq_rw | rand_uniform | rand_zipf | mt_zipf\n"
       << "  --pattern <name>        high | medium | incompressible (default: high)\n"
-      << "  --threads <N>           Worker threads (default: 1; mt_zipf uses this)\n"
-      << "  --ops <N>               Total page operations in measurement phase (default: 100000)\n"
+      << "  --threads <N>           Worker threads (default: 1)\n"
+      << "  --warmup-ops <N>        Total untimed warmup ops before measurement (default: num_pages)\n"
+      << "  --ops <N>               Total timed page operations (default: 262144)\n"
       << "  --zipf-alpha <F>        Zipfian skew parameter (default: 0.99)\n"
       << "  --write-ratio <F>       Write probability in [0, 1] (default: 0.2; 0 for seq_read)\n"
       << "  --seed <N>              PRNG seed (default: 42)\n"
@@ -102,6 +130,9 @@ BenchConfig parse_args(int argc, char** argv) {
       cfg.pattern = uzswap::bench::parse_pattern(need_val("--pattern"));
     } else if (arg == "--threads") {
       cfg.threads = std::stoull(need_val("--threads"));
+    } else if (arg == "--warmup-ops") {
+      cfg.warmup_ops = std::stoull(need_val("--warmup-ops"));
+      cfg.warmup_ops_set = true;
     } else if (arg == "--ops") {
       cfg.ops = std::stoull(need_val("--ops"));
     } else if (arg == "--zipf-alpha") {
@@ -128,6 +159,10 @@ BenchConfig parse_args(int argc, char** argv) {
 }
 
 constexpr std::size_t kStripeLocks = 1024;
+constexpr uint64_t kStreamPageRng = 1;
+constexpr uint64_t kStreamRwRng = 2;
+constexpr uint64_t kStreamZipfRng = 3;
+constexpr uint64_t kStreamPermSeed = 4;
 
 }  // namespace
 
@@ -144,22 +179,20 @@ int main(int argc, char** argv) {
   const std::size_t total_bytes = cfg.working_set_mb * 1024ULL * 1024ULL;
   std::unique_ptr<uzswap::IMemoryRegion> region = std::make_unique<uzswap::MmapRegion>(total_bytes);
   const std::size_t num_pages = region->num_pages();
+  if (!cfg.warmup_ops_set) {
+    cfg.warmup_ops = num_pages;  // Default: 1 full pass to enter steady state
+  }
 
-  // Phase 1: Sequentially populate all pages so physical allocation & cold eviction happen.
-  rusage ru_init_start{}, ru_init_end{};
-  getrusage(RUSAGE_SELF, &ru_init_start);
+  // Phase 1: Sequentially populate all pages so physical allocation & initial eviction occur.
   const auto init_t0 = Clock::now();
-
   for (std::size_t p = 0; p < num_pages; ++p) {
     uzswap::bench::fill_page(region->page_ptr(p), p, cfg.pattern, cfg.seed);
   }
-
   const auto init_t1 = Clock::now();
-  getrusage(RUSAGE_SELF, &ru_init_end);
-  const double init_ms =
-      std::chrono::duration<double, std::milli>(init_t1 - init_t0).count();
+  const double init_ms = std::chrono::duration<double, std::milli>(init_t1 - init_t0).count();
 
-  // Phase 2: Steady-state measurement.
+  // Phase 2 (Warmup) + Phase 3 (Synchronized Steady-State Measurement).
+  // Thread creation, Zipf zeta precomputation, and warmup are strictly excluded from timing.
   const bool need_locks = (cfg.threads > 1 && cfg.write_ratio > 0.0);
   std::vector<std::mutex> stripe_locks(need_locks ? kStripeLocks : 0);
   std::vector<uzswap::bench::LatencyHistogram> hists(cfg.threads);
@@ -167,51 +200,59 @@ int main(int argc, char** argv) {
   std::atomic<uint64_t> reads_done{0};
   std::atomic<uint64_t> writes_done{0};
 
-  rusage ru_before{}, ru_after{};
-  getrusage(RUSAGE_SELF, &ru_before);
-  const auto t0 = Clock::now();
+  // Shared permuter seed across all threads so hot Zipf ranks map to the same hot pages.
+  const uint64_t shared_perm_seed = uzswap::bench::derive_seed(cfg.seed, 0, kStreamPermSeed);
+
+  Barrier init_barrier(cfg.threads + 1);
+  Barrier measure_start_barrier(cfg.threads + 1);
+  Barrier measure_end_barrier(cfg.threads + 1);
 
   auto worker_fn = [&](std::size_t tid) {
-    const std::size_t base_ops = cfg.ops / cfg.threads;
-    const std::size_t my_ops = base_ops + (tid < (cfg.ops % cfg.threads) ? 1 : 0);
-    const uint64_t my_seed = cfg.seed + 0x9e3779b97f4a7c15ULL * (tid + 1);
+    const std::size_t my_warmup =
+        (cfg.warmup_ops / cfg.threads) + (tid < (cfg.warmup_ops % cfg.threads) ? 1 : 0);
+    const std::size_t my_ops =
+        (cfg.ops / cfg.threads) + (tid < (cfg.ops % cfg.threads) ? 1 : 0);
 
-    std::mt19937_64 rng(my_seed);
+    // Strictly independent PRNG streams for page selection vs read/write decision.
+    std::mt19937_64 page_rng(uzswap::bench::derive_seed(cfg.seed, tid + 1, kStreamPageRng));
+    std::mt19937_64 rw_rng(uzswap::bench::derive_seed(cfg.seed, tid + 1, kStreamRwRng));
     std::uniform_int_distribution<std::size_t> uniform_page(0, num_pages - 1);
     std::uniform_real_distribution<double> prob_dist(0.0, 1.0);
+
     std::unique_ptr<uzswap::bench::ZipfGenerator> zipf;
     if (cfg.workload == Workload::kRandZipf || cfg.workload == Workload::kMtZipf) {
-      zipf = std::make_unique<uzswap::bench::ZipfGenerator>(num_pages, cfg.zipf_alpha, my_seed);
+      zipf = std::make_unique<uzswap::bench::ZipfGenerator>(
+          num_pages, cfg.zipf_alpha,
+          uzswap::bench::derive_seed(cfg.seed, tid + 1, kStreamZipfRng), shared_perm_seed);
     }
 
     std::size_t seq_cursor = (tid * (num_pages / cfg.threads)) % num_pages;
-    auto& hist = hists[tid];
-    uint64_t local_reads = 0;
-    uint64_t local_writes = 0;
-    uint64_t local_errors = 0;
 
-    for (std::size_t i = 0; i < my_ops; ++i) {
-      std::size_t page_id = 0;
+    auto next_page = [&]() -> std::size_t {
       switch (cfg.workload) {
         case Workload::kSeqRead:
-        case Workload::kSeqRw:
-          page_id = seq_cursor;
+        case Workload::kSeqRw: {
+          std::size_t p = seq_cursor;
           seq_cursor = (seq_cursor + 1 == num_pages) ? 0 : (seq_cursor + 1);
-          break;
+          return p;
+        }
         case Workload::kRandUniform:
-          page_id = uniform_page(rng);
-          break;
+          return uniform_page(page_rng);
         case Workload::kRandZipf:
         case Workload::kMtZipf:
-          page_id = zipf->next();
-          break;
+          return zipf->next();
       }
+      return 0;
+    };
 
+    auto run_one_op = [&](bool record_stats, uzswap::bench::LatencyHistogram* hist,
+                          uint64_t& loc_reads, uint64_t& loc_writes, uint64_t& loc_errors) {
+      const std::size_t page_id = next_page();
       const bool is_write =
           (cfg.write_ratio > 0.0) &&
-          (cfg.write_ratio >= 1.0 || prob_dist(rng) < cfg.write_ratio);
+          (cfg.write_ratio >= 1.0 || prob_dist(rw_rng) < cfg.write_ratio);
 
-      const auto op_t0 = Clock::now();
+      const auto op_t0 = record_stats ? Clock::now() : Clock::time_point{};
       std::unique_lock<std::mutex> lk;
       if (need_locks) {
         lk = std::unique_lock<std::mutex>(stripe_locks[page_id & (kStripeLocks - 1)]);
@@ -220,7 +261,7 @@ int main(int argc, char** argv) {
       uint8_t* ptr = region->page_ptr(page_id);
       if (cfg.verify) {
         if (!uzswap::bench::verify_page(ptr, page_id)) {
-          ++local_errors;
+          ++loc_errors;
         }
       } else {
         volatile uint8_t sink = ptr[0];
@@ -229,37 +270,73 @@ int main(int argc, char** argv) {
 
       if (is_write) {
         uzswap::bench::mutate_page(ptr, page_id);
-        ++local_writes;
+        if (record_stats) ++loc_writes;
       } else {
-        ++local_reads;
+        if (record_stats) ++loc_reads;
       }
 
       if (lk.owns_lock()) lk.unlock();
-      const auto op_t1 = Clock::now();
-      const uint64_t ns =
-          static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(op_t1 - op_t0)
-                                    .count());
-      hist.record_ns(ns);
+      if (record_stats) {
+        const auto op_t1 = Clock::now();
+        const uint64_t ns = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(op_t1 - op_t0).count());
+        hist->record_ns(ns);
+      }
+    };
+
+    // Signal ready after thread & Zipf initialization.
+    init_barrier.arrive_and_wait();
+
+    // Untimed warmup phase to reach steady-state page residency & LRU ordering.
+    uint64_t dummy_r = 0, dummy_w = 0, warmup_err = 0;
+    for (std::size_t i = 0; i < my_warmup; ++i) {
+      run_one_op(false, nullptr, dummy_r, dummy_w, warmup_err);
+    }
+    checksum_errors.fetch_add(warmup_err, std::memory_order_relaxed);
+
+    // Wait for all threads to finish warmup before starting timed measurement.
+    measure_start_barrier.arrive_and_wait();
+
+    auto& hist = hists[tid];
+    uint64_t local_reads = 0;
+    uint64_t local_writes = 0;
+    uint64_t local_errors = 0;
+    for (std::size_t i = 0; i < my_ops; ++i) {
+      run_one_op(true, &hist, local_reads, local_writes, local_errors);
     }
 
     reads_done.fetch_add(local_reads, std::memory_order_relaxed);
     writes_done.fetch_add(local_writes, std::memory_order_relaxed);
     checksum_errors.fetch_add(local_errors, std::memory_order_relaxed);
+
+    measure_end_barrier.arrive_and_wait();
   };
 
-  if (cfg.threads == 1) {
-    worker_fn(0);
-  } else {
-    std::vector<std::thread> pool;
-    pool.reserve(cfg.threads);
-    for (std::size_t t = 0; t < cfg.threads; ++t) {
-      pool.emplace_back(worker_fn, t);
-    }
-    for (auto& th : pool) th.join();
+  std::vector<std::thread> pool;
+  pool.reserve(cfg.threads);
+  for (std::size_t t = 0; t < cfg.threads; ++t) {
+    pool.emplace_back(worker_fn, t);
   }
 
+  // Wait for all threads to finish RNG/Zipf setup.
+  init_barrier.arrive_and_wait();
+  const auto warmup_t0 = Clock::now();
+
+  // Wait for all threads to finish warmup, then start steady-state timing.
+  measure_start_barrier.arrive_and_wait();
+  const auto warmup_t1 = Clock::now();
+  const double warmup_ms =
+      std::chrono::duration<double, std::milli>(warmup_t1 - warmup_t0).count();
+
+  rusage ru_before{}, ru_after{};
+  getrusage(RUSAGE_SELF, &ru_before);
+  const auto t0 = Clock::now();
+
+  measure_end_barrier.arrive_and_wait();
   const auto t1 = Clock::now();
   getrusage(RUSAGE_SELF, &ru_after);
+
+  for (auto& th : pool) th.join();
 
   uzswap::bench::LatencyHistogram merged;
   for (const auto& h : hists) merged.merge(h);
@@ -283,17 +360,20 @@ int main(int argc, char** argv) {
             << "  \"workload\": \"" << workload_name(cfg.workload) << "\",\n"
             << "  \"pattern\": \"" << uzswap::bench::pattern_name(cfg.pattern) << "\",\n"
             << "  \"threads\": " << cfg.threads << ",\n"
+            << "  \"warmup_ops\": " << cfg.warmup_ops << ",\n"
             << "  \"ops\": " << cfg.ops << ",\n"
             << "  \"reads\": " << reads_done.load() << ",\n"
             << "  \"writes\": " << writes_done.load() << ",\n"
             << "  \"write_ratio\": " << cfg.write_ratio << ",\n"
             << "  \"zipf_alpha\": " << cfg.zipf_alpha << ",\n"
+            << "  \"seed\": " << cfg.seed << ",\n"
             << "  \"checksum_errors\": " << checksum_errors.load() << ",\n"
             << "  \"init_ms\": " << init_ms << ",\n"
+            << "  \"warmup_ms\": " << warmup_ms << ",\n"
             << "  \"elapsed_ms\": " << elapsed_ms << ",\n"
             << "  \"ops_per_sec\": " << ops_per_sec << ",\n"
             << "  \"bandwidth_mb_s\": " << bandwidth_mb_s << ",\n"
-            << "  \"latency_us\": {\n"
+            << "  \"app_op_latency_us\": {\n"
             << "    \"mean\": " << merged.mean_us() << ",\n"
             << "    \"p50\": " << merged.percentile_us(0.50) << ",\n"
             << "    \"p90\": " << merged.percentile_us(0.90) << ",\n"

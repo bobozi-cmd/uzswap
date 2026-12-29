@@ -3,6 +3,8 @@
 
 #include <array>
 #include <cstdint>
+#include <random>
+#include <unordered_set>
 #include <vector>
 
 #include "data_pattern.h"
@@ -14,6 +16,7 @@ namespace {
 
 using uzswap::kPageSize;
 using uzswap::MmapRegion;
+using uzswap::bench::BijectivePermuter;
 using uzswap::bench::DataPattern;
 using uzswap::bench::LatencyHistogram;
 using uzswap::bench::ZipfGenerator;
@@ -29,37 +32,40 @@ bool is_same_filled(const uint8_t* page) {
   return true;
 }
 
-double lz4_compression_ratio(const uint8_t* page) {
+double aggregate_lz4_ratio(DataPattern pattern, std::size_t num_pages) {
+  alignas(64) std::array<uint8_t, kPageSize> page{};
   const int bound = LZ4_compressBound(static_cast<int>(kPageSize));
   std::vector<char> dst(static_cast<std::size_t>(bound));
-  const int compressed = LZ4_compress_default(reinterpret_cast<const char*>(page), dst.data(),
-                                              static_cast<int>(kPageSize), bound);
-  EXPECT_GT(compressed, 0);
-  return static_cast<double>(kPageSize) / static_cast<double>(compressed);
+
+  std::size_t total_raw = 0;
+  std::size_t total_comp = 0;
+  for (std::size_t p = 0; p < num_pages; ++p) {
+    uzswap::bench::fill_page(page.data(), p, pattern, 42);
+    EXPECT_FALSE(is_same_filled(page.data()));
+    EXPECT_TRUE(uzswap::bench::verify_page(page.data(), p));
+    const int c = LZ4_compress_default(reinterpret_cast<const char*>(page.data()), dst.data(),
+                                       static_cast<int>(kPageSize), bound);
+    EXPECT_GT(c, 0);
+    total_raw += kPageSize;
+    total_comp += static_cast<std::size_t>(c);
+  }
+  return static_cast<double>(total_raw) / static_cast<double>(total_comp);
 }
 
-TEST(DataPatternTest, CompressibilityAndNonSameFilled) {
-  alignas(64) std::array<uint8_t, kPageSize> page{};
+TEST(DataPatternTest, MultiPageCompressibilityBoundsAndNonSameFilled) {
+  constexpr std::size_t kPages = 256;
 
-  uzswap::bench::fill_page(page.data(), 7, DataPattern::kHigh);
-  EXPECT_FALSE(is_same_filled(page.data()));
-  EXPECT_TRUE(uzswap::bench::verify_page(page.data(), 7));
-  EXPECT_FALSE(uzswap::bench::verify_page(page.data(), 8));
-  const double high_ratio = lz4_compression_ratio(page.data());
-  EXPECT_GT(high_ratio, 4.0);
+  const double high_ratio = aggregate_lz4_ratio(DataPattern::kHigh, kPages);
+  EXPECT_GE(high_ratio, 4.0) << "high ratio=" << high_ratio;
+  EXPECT_LE(high_ratio, 6.0) << "high ratio=" << high_ratio;
 
-  uzswap::bench::fill_page(page.data(), 7, DataPattern::kMedium);
-  EXPECT_FALSE(is_same_filled(page.data()));
-  EXPECT_TRUE(uzswap::bench::verify_page(page.data(), 7));
-  const double med_ratio = lz4_compression_ratio(page.data());
-  EXPECT_GT(med_ratio, 1.5);
-  EXPECT_LT(med_ratio, 3.0);
+  const double med_ratio = aggregate_lz4_ratio(DataPattern::kMedium, kPages);
+  EXPECT_GE(med_ratio, 1.8) << "medium ratio=" << med_ratio;
+  EXPECT_LE(med_ratio, 2.3) << "medium ratio=" << med_ratio;
 
-  uzswap::bench::fill_page(page.data(), 7, DataPattern::kIncompressible);
-  EXPECT_FALSE(is_same_filled(page.data()));
-  EXPECT_TRUE(uzswap::bench::verify_page(page.data(), 7));
-  const double inc_ratio = lz4_compression_ratio(page.data());
-  EXPECT_LT(inc_ratio, 1.1);
+  const double inc_ratio = aggregate_lz4_ratio(DataPattern::kIncompressible, kPages);
+  EXPECT_GE(inc_ratio, 0.95) << "incompressible ratio=" << inc_ratio;
+  EXPECT_LE(inc_ratio, 1.05) << "incompressible ratio=" << inc_ratio;
 }
 
 TEST(DataPatternTest, MutatePreservesIntegrity) {
@@ -67,31 +73,93 @@ TEST(DataPatternTest, MutatePreservesIntegrity) {
   for (std::size_t i = 0; i < region.num_pages(); ++i) {
     uzswap::bench::fill_page(region.page_ptr(i), i, DataPattern::kMedium);
     EXPECT_TRUE(uzswap::bench::verify_page(region.page_ptr(i), i));
+    EXPECT_FALSE(uzswap::bench::verify_page(region.page_ptr(i), i + 1));
     uzswap::bench::mutate_page(region.page_ptr(i), i);
     EXPECT_TRUE(uzswap::bench::verify_page(region.page_ptr(i), i));
   }
 }
 
-TEST(ZipfGeneratorTest, SkewDistribution) {
-  constexpr std::size_t kN = 10000;
-  constexpr std::size_t kSamples = 50000;
-  ZipfGenerator gen(kN, 0.99, 12345);
-  std::size_t top_20pct = 0;
-  for (std::size_t i = 0; i < kSamples; ++i) {
-    std::size_t r = gen.next_unscrambled();
-    ASSERT_LT(r, kN);
-    if (r < kN / 5) ++top_20pct;
+TEST(ZipfGeneratorTest, FullBijectionUniqueness) {
+  // Power-of-2 working set (512 MiB = 131,072 pages)
+  constexpr std::size_t kN = 131072;
+  BijectivePermuter perm(kN, 0x517cc1b727220a95ULL);
+  std::vector<uint8_t> seen(kN, 0);
+  std::size_t unique_count = 0;
+  for (std::size_t r = 0; r < kN; ++r) {
+    const std::size_t mapped = perm.permute(r);
+    ASSERT_LT(mapped, kN);
+    if (seen[mapped] == 0) {
+      seen[mapped] = 1;
+      ++unique_count;
+    }
   }
-  const double frac = static_cast<double>(top_20pct) / static_cast<double>(kSamples);
-  // Zipf(0.99) over 10k items puts >75% of accesses in top 20%
-  EXPECT_GT(frac, 0.70);
+  EXPECT_EQ(unique_count, kN);
+
+  // Non-power-of-2 working set
+  constexpr std::size_t kOddN = 10000;
+  BijectivePermuter perm_odd(kOddN, 12345ULL);
+  std::vector<uint8_t> seen_odd(kOddN, 0);
+  std::size_t unique_odd = 0;
+  for (std::size_t r = 0; r < kOddN; ++r) {
+    const std::size_t mapped = perm_odd.permute(r);
+    ASSERT_LT(mapped, kOddN);
+    if (seen_odd[mapped] == 0) {
+      seen_odd[mapped] = 1;
+      ++unique_odd;
+    }
+  }
+  EXPECT_EQ(unique_odd, kOddN);
+}
+
+TEST(ZipfGeneratorTest, ActualNextPathAndIndependentWriteDistribution) {
+  constexpr std::size_t kN = 131072;
+  constexpr std::size_t kOps = 100000;
+  constexpr double kWriteRatio = 0.2;
+
+  const uint64_t seed = 42;
+  const uint64_t perm_seed = uzswap::bench::derive_seed(seed, 0, 4);
+  ZipfGenerator zipf(kN, 0.99, uzswap::bench::derive_seed(seed, 1, 3), perm_seed);
+  std::mt19937_64 rw_rng(uzswap::bench::derive_seed(seed, 1, 2));
+  std::uniform_real_distribution<double> prob(0.0, 1.0);
+
+  // Build inverse map from page_id -> rank to verify write ratio across hot/warm/cold bands
+  std::vector<std::size_t> page_to_rank(kN);
+  for (std::size_t r = 0; r < kN; ++r) {
+    page_to_rank[zipf.map_rank(r)] = r;
+  }
+
+  std::unordered_set<std::size_t> written_pages;
+  std::size_t band_total[3] = {0, 0, 0};   // [0, 100), [100, 10000), [10000, kN)
+  std::size_t band_writes[3] = {0, 0, 0};
+
+  for (std::size_t i = 0; i < kOps; ++i) {
+    const std::size_t page = zipf.next();
+    ASSERT_LT(page, kN);
+    const std::size_t rank = page_to_rank[page];
+    const int b = (rank < 100) ? 0 : (rank < 10000 ? 1 : 2);
+    ++band_total[b];
+    if (prob(rw_rng) < kWriteRatio) {
+      ++band_writes[b];
+      written_pages.insert(page);
+    }
+  }
+
+  // Writes must spread across thousands of distinct pages (not collapse to 7 pages!)
+  EXPECT_GT(written_pages.size(), 5000U);
+
+  // Every hotness band must independently observe ~20% write ratio
+  for (int b = 0; b < 3; ++b) {
+    ASSERT_GT(band_total[b], 5000U);
+    const double wr = static_cast<double>(band_writes[b]) / static_cast<double>(band_total[b]);
+    EXPECT_NEAR(wr, kWriteRatio, 0.02) << "band=" << b;
+  }
 }
 
 TEST(LatencyHistogramTest, PercentilesAndMerge) {
   LatencyHistogram h1;
   LatencyHistogram h2;
-  for (uint64_t i = 1; i <= 50; ++i) h1.record_ns(i * 1000ULL);        // 1..50 us
-  for (uint64_t i = 51; i <= 100; ++i) h2.record_ns(i * 1000ULL);      // 51..100 us
+  for (uint64_t i = 1; i <= 50; ++i) h1.record_ns(i * 1000ULL);
+  for (uint64_t i = 51; i <= 100; ++i) h2.record_ns(i * 1000ULL);
   h1.merge(h2);
   EXPECT_EQ(h1.count(), 100ULL);
   EXPECT_NEAR(h1.percentile_us(0.50), 50.0, 2.0);
