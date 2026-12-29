@@ -1,6 +1,5 @@
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -18,37 +17,15 @@
 
 #include "data_pattern.h"
 #include "latency_histogram.h"
+#include "sync_barrier.h"
 #include "uzswap/memory_region.h"
 #include "zipf.h"
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
-
-// Simple reusable C++17 barrier (std::barrier is C++20).
-class Barrier {
- public:
-  explicit Barrier(std::size_t count) : threshold_(count), count_(count) {}
-
-  void arrive_and_wait() {
-    std::unique_lock<std::mutex> lk(mu_);
-    const std::size_t gen = generation_;
-    if (--count_ == 0) {
-      ++generation_;
-      count_ = threshold_;
-      cv_.notify_all();
-    } else {
-      cv_.wait(lk, [&] { return gen != generation_; });
-    }
-  }
-
- private:
-  std::mutex mu_;
-  std::condition_variable cv_;
-  std::size_t threshold_;
-  std::size_t count_;
-  std::size_t generation_ = 0;
-};
+using uzswap::bench::Barrier;
+using uzswap::bench::StartGate;
 
 enum class Workload {
   kSeqRead,
@@ -204,7 +181,8 @@ int main(int argc, char** argv) {
   const uint64_t shared_perm_seed = uzswap::bench::derive_seed(cfg.seed, 0, kStreamPermSeed);
 
   Barrier init_barrier(cfg.threads + 1);
-  Barrier measure_start_barrier(cfg.threads + 1);
+  Barrier warmup_done_barrier(cfg.threads + 1);
+  StartGate measure_start_gate;
   Barrier measure_end_barrier(cfg.threads + 1);
 
   auto worker_fn = [&](std::size_t tid) {
@@ -294,8 +272,9 @@ int main(int argc, char** argv) {
     }
     checksum_errors.fetch_add(warmup_err, std::memory_order_relaxed);
 
-    // Wait for all threads to finish warmup before starting timed measurement.
-    measure_start_barrier.arrive_and_wait();
+    // Report warmup completion, then block until coordinator records rusage/t0 and releases.
+    warmup_done_barrier.arrive_and_wait();
+    measure_start_gate.wait();
 
     auto& hist = hists[tid];
     uint64_t local_reads = 0;
@@ -322,15 +301,17 @@ int main(int argc, char** argv) {
   init_barrier.arrive_and_wait();
   const auto warmup_t0 = Clock::now();
 
-  // Wait for all threads to finish warmup, then start steady-state timing.
-  measure_start_barrier.arrive_and_wait();
+  // Wait for all threads to report warmup done (all workers now parked at measure_start_gate).
+  warmup_done_barrier.arrive_and_wait();
   const auto warmup_t1 = Clock::now();
   const double warmup_ms =
       std::chrono::duration<double, std::milli>(warmup_t1 - warmup_t0).count();
 
+  // Record resource baseline and start timestamp STRICTLY before releasing workers.
   rusage ru_before{}, ru_after{};
   getrusage(RUSAGE_SELF, &ru_before);
   const auto t0 = Clock::now();
+  measure_start_gate.release();
 
   measure_end_barrier.arrive_and_wait();
   const auto t1 = Clock::now();

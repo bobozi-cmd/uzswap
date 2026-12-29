@@ -2,13 +2,17 @@
 #include <lz4.h>
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <random>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
 #include "data_pattern.h"
 #include "latency_histogram.h"
+#include "sync_barrier.h"
 #include "uzswap/memory_region.h"
 #include "zipf.h"
 
@@ -166,6 +170,45 @@ TEST(LatencyHistogramTest, PercentilesAndMerge) {
   EXPECT_NEAR(h1.percentile_us(0.90), 90.0, 2.0);
   EXPECT_NEAR(h1.percentile_us(0.99), 99.0, 2.0);
   EXPECT_NEAR(h1.max_us(), 100.0, 0.1);
+}
+
+TEST(SyncBarrierTest, ZeroOpsCompletedBeforeStartTimestamp) {
+  using uzswap::bench::Barrier;
+  using uzswap::bench::StartGate;
+
+  for (std::size_t threads : {1U, 4U, 8U}) {
+    for (int trial = 0; trial < 10; ++trial) {
+      Barrier warmup_done(threads + 1);
+      StartGate start_gate;
+      Barrier measure_end(threads + 1);
+      std::atomic<uint64_t> completed_ops{0};
+
+      std::vector<std::thread> pool;
+      pool.reserve(threads);
+      for (std::size_t t = 0; t < threads; ++t) {
+        pool.emplace_back([&] {
+          warmup_done.arrive_and_wait();
+          start_gate.wait();
+          for (int i = 0; i < 500; ++i) {
+            completed_ops.fetch_add(1, std::memory_order_relaxed);
+          }
+          measure_end.arrive_and_wait();
+        });
+      }
+
+      warmup_done.arrive_and_wait();
+      // Even if the coordinator sleeps briefly before recording t0 & releasing,
+      // strictly zero measurement ops may have executed.
+      std::this_thread::sleep_for(std::chrono::microseconds(200));
+      EXPECT_EQ(completed_ops.load(std::memory_order_seq_cst), 0ULL)
+          << "threads=" << threads << " trial=" << trial;
+
+      start_gate.release();
+      measure_end.arrive_and_wait();
+      for (auto& th : pool) th.join();
+      EXPECT_EQ(completed_ops.load(std::memory_order_seq_cst), threads * 500ULL);
+    }
+  }
 }
 
 }  // namespace

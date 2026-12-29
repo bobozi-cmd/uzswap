@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Summarize repeated uzswap_bench and uzswap_fault_probe JSON outputs into Markdown."""
+"""Summarize repeated uzswap_bench and uzswap_fault_probe JSON outputs into Markdown.
+
+Strictly validates that all repeats within a group share identical fixed configuration
+parameters (excluding repeat index and seed) and contain no duplicate repeat IDs.
+Refuses to merge incompatible configs.
+"""
 
 import collections
 import glob
@@ -30,6 +35,68 @@ def fmt_range(vals, fmt="{:,.0f}"):
     return f"{fmt.format(med(vals))} ({fmt.format(min(vals))}–{fmt.format(max(vals))})"
 
 
+def extract_group_config(d: dict, is_probe: bool) -> dict:
+    if "group_config" in d and isinstance(d["group_config"], dict):
+        return d["group_config"]
+    # Fallback for older JSON files without explicit group_config
+    if is_probe:
+        return {
+            "kind": "fault_probe",
+            "profile": d.get("profile"),
+            "pattern": d.get("pattern"),
+            "working_set_mb": d.get("working_set_mb"),
+            "mem_limit": d.get("mem_limit"),
+            "swap_total": d.get("swap_total"),
+            "zswap_max_pool_percent": d.get("zswap_max_pool_percent"),
+            "bin_sha256": d.get("bin_sha256"),
+        }
+    return {
+        "profile": d.get("profile"),
+        "workload": d.get("workload"),
+        "pattern": d.get("pattern"),
+        "threads": d.get("threads"),
+        "working_set_mb": d.get("working_set_mb"),
+        "mem_limit": d.get("mem_limit"),
+        "swap_total": d.get("swap_total"),
+        "zswap_max_pool_percent": d.get("zswap_max_pool_percent"),
+        "warmup_ops": d.get("warmup_ops"),
+        "ops": d.get("ops"),
+        "write_ratio": d.get("write_ratio"),
+        "zipf_alpha": d.get("zipf_alpha"),
+        "bin_sha256": d.get("bin_sha256"),
+    }
+
+
+def validate_group(group_label: str, entries: list, is_probe: bool) -> None:
+    """Reject incompatible configs or duplicate repeat numbers within a group."""
+    ref_cfg = None
+    ref_path = None
+    seen_repeats = {}
+
+    for path, d in entries:
+        cfg = extract_group_config(d, is_probe)
+        if ref_cfg is None:
+            ref_cfg = cfg
+            ref_path = path
+        elif cfg != ref_cfg:
+            diff_keys = [k for k in set(ref_cfg) | set(cfg) if ref_cfg.get(k) != cfg.get(k)]
+            raise ValueError(
+                f"Incompatible configs in group {group_label}: "
+                f"{os.path.basename(ref_path)} vs {os.path.basename(path)} differ on {sorted(diff_keys)} "
+                f"({ {k: ref_cfg.get(k) for k in sorted(diff_keys)} } != "
+                f"{ {k: cfg.get(k) for k in sorted(diff_keys)} })"
+            )
+
+        rep = d.get("repeat")
+        if rep is not None:
+            if rep in seen_repeats:
+                raise ValueError(
+                    f"Duplicate repeat={rep} in group {group_label}: "
+                    f"{os.path.basename(seen_repeats[rep])} and {os.path.basename(path)}"
+                )
+            seen_repeats[rep] = path
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print(f"Usage: {sys.argv[0]} <results_dir>", file=sys.stderr)
@@ -44,7 +111,7 @@ def main() -> int:
             d = json.load(f)
         if d.get("kind") == "fault_probe" or os.path.basename(path).startswith("fault_probe__"):
             key = (d.get("pattern", ""), d.get("profile", ""))
-            probe_groups[key].append(d)
+            probe_groups[key].append((path, d))
         else:
             key = (
                 d.get("workload", ""),
@@ -52,16 +119,26 @@ def main() -> int:
                 d.get("threads", 1),
                 d.get("profile", ""),
             )
-            bench_groups[key].append(d)
+            bench_groups[key].append((path, d))
 
     if not bench_groups and not probe_groups:
         print(f"No JSON files found in {result_dir}", file=sys.stderr)
         return 1
 
+    # Validate every group strictly before emitting output.
+    try:
+        for key, entries in bench_groups.items():
+            validate_group(str(key), entries, is_probe=False)
+        for key, entries in probe_groups.items():
+            validate_group(f"fault_probe:{key}", entries, is_probe=True)
+    except ValueError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+
     print("# Kernel Baseline Benchmark Summary\n")
 
     if bench_groups:
-        sample = next(iter(bench_groups.values()))[0]
+        sample = next(iter(bench_groups.values()))[0][1]
         print(
             f"- Working set: `{sample.get('working_set_mb')} MiB`, "
             f"Zipf alpha: `{sample.get('zipf_alpha')}`, "
@@ -76,7 +153,7 @@ def main() -> int:
         print(
             "| Workload | Pattern | T | Profile | Mem | N | Ops | Elapsed (ms) | "
             "Ops/s Median (Min–Max) | App P50 (µs) | App P99 (µs) | App P99.9 (µs) | "
-            "MajFlt | zswpin | pswpin | Peak Pool (MiB) | Pool Ratio | Err |"
+            "MajFlt | zswpin | pswpin | Peak Pool (MiB) | Paired Pool Ratio | Err |"
         )
         print(
             "| :--- | :--- | ---: | :--- | :--- | ---: | ---: | ---: | "
@@ -88,10 +165,9 @@ def main() -> int:
             key=lambda k: (k[0], k[1], k[2], PROFILE_ORDER.get(k[3], 99), k[3]),
         )
         for key in sorted_keys:
-            items = bench_groups[key]
+            items = [d for _, d in bench_groups[key]]
             w, pat, t, prof = key
-            ops_set = sorted({r.get("ops", 0) for r in items})
-            ops_str = str(ops_set[0]) if len(ops_set) == 1 else "MIXED"
+            ops_val = items[0].get("ops", 0)
             elapsed_vals = [r.get("elapsed_ms", 0.0) for r in items]
             ops_s_vals = [r.get("ops_per_sec", 0.0) for r in items]
             lats = [r.get("app_op_latency_us", r.get("latency_us", {})) for r in items]
@@ -110,7 +186,7 @@ def main() -> int:
 
             print(
                 f"| {w} | {pat} | {t} | `{prof}` | {items[0].get('mem_limit')} "
-                f"| {len(items)} | {ops_str} | {med(elapsed_vals):.1f} "
+                f"| {len(items)} | {ops_val:,} | {med(elapsed_vals):.1f} "
                 f"| {fmt_range(ops_s_vals)} "
                 f"| {med([x.get('p50', 0.0) for x in lats]):.2f} "
                 f"| {med([x.get('p99', 0.0) for x in lats]):.2f} "
@@ -122,19 +198,36 @@ def main() -> int:
     if probe_groups:
         print("\n## Controlled Single-Page Resident vs Fault-In Latency Probe (`mincore`-verified)\n")
         print(
-            "| Pattern | Profile | N | Resident P50 (µs) | Resident P99 (µs) | "
-            "Fault-In Samples | Fault-In P50 (µs) | Fault-In P90 (µs) | "
-            "Fault-In P99 (µs) | Fault-In P99.9 (µs) | zswpin | pswpin | Err |"
+            "> Resident probe re-checks `mincore()` before every access and is only marked valid when `resident_probe.majflt == 0`. "
+            "Fault-in timing includes `verify_page()` checksum and any synchronous kernel reclaim under the cgroup limit.\n"
         )
         print(
-            "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+            "| Pattern | Profile | N | Res Valid | Res Samples | Res MajFlt | Res P50 (µs) | Res P99 (µs) | "
+            "Fault Samples | Fault MajFlt | Fault P50 (µs) | Fault P90 (µs) | Fault P99 (µs) | Fault P99.9 (µs) | "
+            "zswpin | pswpin | Err |"
+        )
+        print(
+            "| :--- | :--- | ---: | :--- | ---: | ---: | ---: | ---: | "
+            "---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
         )
         for key in sorted(probe_groups.keys(), key=lambda k: (k[0], PROFILE_ORDER.get(k[1], 99), k[1])):
-            items = probe_groups[key]
+            items = [d for _, d in probe_groups[key]]
             pat, prof = key
-            res_p50 = [r["resident_probe"]["p50_us"] for r in items]
-            res_p99 = [r["resident_probe"]["p99_us"] for r in items]
+            res_valid_items = [
+                r for r in items
+                if r["resident_probe"].get("majflt", 1) == 0 and r["resident_probe"].get("samples", 0) > 0
+            ]
+            res_samples = [r["resident_probe"]["samples"] for r in items]
+            res_majflt = [r["resident_probe"].get("majflt", 0) for r in items]
+            if res_valid_items:
+                res_p50_str = f"{med([r['resident_probe']['p50_us'] for r in res_valid_items]):.2f}"
+                res_p99_str = f"{med([r['resident_probe']['p99_us'] for r in res_valid_items]):.2f}"
+            else:
+                res_p50_str = "INVALID"
+                res_p99_str = "INVALID"
+
             flt_n = [r["fault_in_probe"]["samples"] for r in items]
+            flt_maj = [r["fault_in_probe"].get("majflt", 0) for r in items]
             flt_p50 = [r["fault_in_probe"]["p50_us"] for r in items]
             flt_p90 = [r["fault_in_probe"]["p90_us"] for r in items]
             flt_p99 = [r["fault_in_probe"]["p99_us"] for r in items]
@@ -144,9 +237,9 @@ def main() -> int:
             errs = sum(r.get("checksum_errors", 0) for r in items)
 
             print(
-                f"| {pat} | `{prof}` | {len(items)} "
-                f"| {med(res_p50):.2f} | {med(res_p99):.2f} "
-                f"| {med(flt_n):,.0f} | {med(flt_p50):.2f} | {med(flt_p90):.2f} "
+                f"| {pat} | `{prof}` | {len(items)} | {len(res_valid_items)}/{len(items)} "
+                f"| {med(res_samples):,.0f} | {med(res_majflt):,.0f} | {res_p50_str} | {res_p99_str} "
+                f"| {med(flt_n):,.0f} | {med(flt_maj):,.0f} | {med(flt_p50):.2f} | {med(flt_p90):.2f} "
                 f"| {med(flt_p99):.2f} | {med(flt_p999):.2f} "
                 f"| {med(zswpin):,.0f} | {med(pswpin):,.0f} | {errs} |"
             )

@@ -64,3 +64,9 @@ target_link_libraries(uzswap_bench_test PRIVATE
 
 include(GoogleTest)
 gtest_discover_tests(uzswap_bench_test)
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(
+  NAME SummarizeValidationTest
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_summarize.py
+)
