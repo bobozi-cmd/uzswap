@@ -234,7 +234,7 @@ run_case() {
   local out_file="${OUT_DIR}/${case_name}.json"
   local fp="v3|${profile}|${workload}|${pattern}|t${threads}|r${rep}|ws${WORKING_SET_MB}|mem${mem_limit_label}|swap${swap_total_label}|zpct${zswap_pool_pct_label}|w${warmup_for_group}|ops${ops_for_group}|a${ZIPF_ALPHA}|s${seed}|bin${BENCH_BIN_SHA}"
 
-  echo "${out_file}" >> "${MANIFEST_FILE}"
+  printf '%s\n' "${out_file##*/}" >> "${MANIFEST_FILE}"
 
   if [[ "${RESUME:-0}" == "1" ]] && matches_fingerprint "${out_file}" "${fp}"; then
     echo "[skip] ${case_name} (config verified)"
@@ -334,7 +334,7 @@ run_fault_probe() {
   local out_file="${OUT_DIR}/fault_probe__${profile}__${pattern}__r${rep}.json"
   local fp="probe_v2|${profile}|${pattern}|r${rep}|ws${WORKING_SET_MB}|mem${MEM_LIMIT_MB}MiB|swap${SWAP_TOTAL_MB}MiB|zpct${ZSWAP_MAX_POOL_PERCENT}|s${PROBE_SAMPLES}|seed${seed}|bin${PROBE_BIN_SHA}"
 
-  echo "${out_file}" >> "${MANIFEST_FILE}"
+  printf '%s\n' "${out_file##*/}" >> "${MANIFEST_FILE}"
 
   if [[ "${RESUME:-0}" == "1" ]] && matches_fingerprint "${out_file}" "${fp}"; then
     echo "[skip] fault_probe__${profile}__${pattern}__r${rep}"
