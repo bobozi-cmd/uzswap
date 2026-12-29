@@ -58,6 +58,20 @@ target_link_libraries(uzswap_uffd_probe PRIVATE
   ${LZ4_LIBRARIES}
 )
 
+# Direction A Exp A6: same-trace same-budget kernel vs uffd chunk sweep
+add_executable(uzswap_a6_bench
+  bench/a6_trace_bench.cc
+)
+target_include_directories(uzswap_a6_bench PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_a6_bench PRIVATE
+  uzswap_core
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+)
+
 # Unit tests
 enable_testing()
 find_package(GTest REQUIRED)
@@ -102,4 +116,8 @@ add_test(
 add_test(
   NAME SummarizeUffdValidationTest
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_summarize_uffd.py
+)
+add_test(
+  NAME A6UffdSmokeTest
+  COMMAND uzswap_a6_bench --backend uffd --workload block_16k --working-set-mb 16 --budget-mb 10 --chunk-pages 4 --warmup-ops 1024 --ops 4096
 )
