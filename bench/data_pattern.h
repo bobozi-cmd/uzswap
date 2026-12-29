@@ -82,7 +82,9 @@ inline void fill_page(uint8_t* page, uint64_t page_id, DataPattern pattern,
       "\"tags\":[\"memory\",\"zswap\",\"compression\",\"linux7\",\"cpp17\"]}";
   constexpr std::size_t kTplLen = sizeof(kTemplate) - 1;
 
-  uint64_t rng = seed ^ (page_id * 0x9e3779b97f4a7c15ULL + 0x517cc1b727220a95ULL);
+  // Independently derive per-page RNG seed via SplitMix64 so adjacent pages never
+  // share overlapping pseudo-random tails when compressed together in multi-page chunks.
+  uint64_t rng = derive_seed(seed, page_id, 9ULL);
 
   const std::size_t payload_start = sizeof(PageHeader);
   const std::size_t payload_len = kPageSize - payload_start;

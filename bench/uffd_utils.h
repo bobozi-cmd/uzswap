@@ -125,30 +125,92 @@ class UffdFd {
     }
   }
 
+  struct ResolveResult {
+    int rc = 0;           // 0 on full completion, -1 on error
+    int err = 0;          // errno if rc != 0
+    std::size_t done = 0; // actual bytes resolved
+  };
+
+  // Handles partial completions and -EAGAIN retries cleanly.
+  ResolveResult copy_range(void* dst, const void* src, std::size_t len,
+                           uint64_t mode = 0) const noexcept {
+    ResolveResult res{};
+    auto* d = static_cast<uint8_t*>(dst);
+    const auto* s = static_cast<const uint8_t*>(src);
+    while (res.done < len) {
+      uffdio_copy c{};
+      c.dst = reinterpret_cast<uint64_t>(d + res.done);
+      c.src = reinterpret_cast<uint64_t>(s + res.done);
+      c.len = len - res.done;
+      c.mode = mode;
+      int rc = ::ioctl(fd_, UFFDIO_COPY, &c);
+      if (c.copy > 0) {
+        res.done += static_cast<std::size_t>(c.copy);
+      }
+      if (rc == 0) continue;
+      if (errno == EAGAIN) continue;
+      res.rc = -1;
+      res.err = errno;
+      return res;
+    }
+    return res;
+  }
+
+  ResolveResult move_range(void* dst, void* src, std::size_t len,
+                           uint64_t mode = 0) const noexcept {
+    ResolveResult res{};
+    auto* d = static_cast<uint8_t*>(dst);
+    auto* s = static_cast<uint8_t*>(src);
+    while (res.done < len) {
+      uffdio_move m{};
+      m.dst = reinterpret_cast<uint64_t>(d + res.done);
+      m.src = reinterpret_cast<uint64_t>(s + res.done);
+      m.len = len - res.done;
+      m.mode = mode;
+      int rc = ::ioctl(fd_, UFFDIO_MOVE, &m);
+      if (m.move > 0) {
+        res.done += static_cast<std::size_t>(m.move);
+      }
+      if (rc == 0) continue;
+      if (errno == EAGAIN) continue;
+      res.rc = -1;
+      res.err = errno;
+      return res;
+    }
+    return res;
+  }
+
+  ResolveResult zeropage_range(void* dst, std::size_t len, uint64_t mode = 0) const noexcept {
+    ResolveResult res{};
+    auto* d = static_cast<uint8_t*>(dst);
+    while (res.done < len) {
+      uffdio_zeropage z{};
+      z.range.start = reinterpret_cast<uint64_t>(d + res.done);
+      z.range.len = len - res.done;
+      z.mode = mode;
+      int rc = ::ioctl(fd_, UFFDIO_ZEROPAGE, &z);
+      if (z.zeropage > 0) {
+        res.done += static_cast<std::size_t>(z.zeropage);
+      }
+      if (rc == 0) continue;
+      if (errno == EAGAIN) continue;
+      res.rc = -1;
+      res.err = errno;
+      return res;
+    }
+    return res;
+  }
+
   int copy_raw(void* dst, const void* src, std::size_t len, uint64_t mode = 0) const noexcept {
-    uffdio_copy c{};
-    c.dst = reinterpret_cast<uint64_t>(dst);
-    c.src = reinterpret_cast<uint64_t>(src);
-    c.len = len;
-    c.mode = mode;
-    return ::ioctl(fd_, UFFDIO_COPY, &c);
+    return copy_range(dst, src, len, mode).rc;
   }
 
   int move_raw(void* dst, void* src, std::size_t len, uint64_t mode = 0) const noexcept {
-    uffdio_move m{};
-    m.dst = reinterpret_cast<uint64_t>(dst);
-    m.src = reinterpret_cast<uint64_t>(src);
-    m.len = len;
-    m.mode = mode;
-    return ::ioctl(fd_, UFFDIO_MOVE, &m);
+    return move_range(dst, src, len, mode).rc;
   }
 
   int zeropage_raw(void* dst, std::size_t len, uint64_t mode = 0) const noexcept {
-    uffdio_zeropage z{};
-    z.range.start = reinterpret_cast<uint64_t>(dst);
-    z.range.len = len;
-    z.mode = mode;
-    return ::ioctl(fd_, UFFDIO_ZEROPAGE, &z);
+    return zeropage_range(dst, len, mode).rc;
   }
 
  private:

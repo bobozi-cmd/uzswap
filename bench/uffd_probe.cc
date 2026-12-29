@@ -1,12 +1,17 @@
 // uzswap_uffd_probe: Modular C++17 micro-benchmark suite dissecting userfaultfd
 // overhead across all 5 orthogonal experiments (Exp A1 - Exp A5).
 //
-// Exp A1: Registration/unregistration latency & resident hot-path tax (MISSING / WP_ASYNC)
-// Exp A2: Single-page fault 4-stage breakdown (T_notify / T_resolve / T_resume / T_total)
-//         across ZEROPAGE / COPY / MOVE / SIGBUS x blocking_poll / hybrid_spin / busy_poll_pinned
-// Exp A3: Multi-page chunk recovery amortization (1..16 pages) +/- real high (4.74x) LZ4
-// Exp A4: madvise(MADV_DONTNEED) batch + multi-core TLB shootdown & PAGEMAP_SCAN WP_ASYNC scan
-// Exp A5: Multi-threaded concurrent fault scaling (1/2/4/8T) across 4 handler topologies
+// Addresses all PR #3 P0 & P1 review findings:
+// - P0-1: Per-page independent SplitMix64 seeds (zero cross-page random tail overlap)
+// - P0-2: Fixed total working set in Exp A3, separate first-byte / amortized / full-verify BW,
+//         plus handler RUSAGE_THREAD minflt & decompress vs ioctl breakdown
+// - P0-3: Strictly disjoint per-thread pre-touched slices in Exp A4 (zero data race)
+// - P0-4: Explicit dirty-page (PAGE_IS_WRITTEN) tracking with read-hot / cold / sparse-written
+//         per-page set membership verification + post-reset rescan check
+// - P1-1: Reports t3 < t2 overlap count in Exp A2
+// - P1-2: SIGBUS out-of-range/failure aborts cleanly (no infinite re-fault loop) & records errno
+// - P1-3: Exp A5 reports total threads, CPU user/sys ms, voluntary/involuntary ctx switches
+// - P1-4: Partial-completion & EAGAIN handling via UffdFd::copy_range/move_range + fail-fast
 
 #include <lz4.h>
 
@@ -46,12 +51,17 @@ using uzswap::bench::StartGate;
 using uzswap::uffd::UffdFd;
 using uzswap::uffd::now_ns;
 
+double timeval_to_ms(const timeval& tv) noexcept {
+  return static_cast<double>(tv.tv_sec) * 1000.0 + static_cast<double>(tv.tv_usec) / 1000.0;
+}
+
 struct ProbeArgs {
   std::string exp = "a2";
   std::string mode = "copy";             // a2/a3/a5: zeropage|copy|move|sigbus_copy|sigbus_move
   std::string wait = "blocking_poll";    // a2/a3: blocking_poll|hybrid_spin|busy_poll_pinned
   std::string topology = "single_fd_1h"; // a5: single_fd_1h|single_fd_nh|sharded_fd|sigbus
   std::size_t working_set_mb = 512;
+  std::size_t a3_total_mb = 64;          // Fixed total working set for Exp A3
   std::size_t samples = 4096;
   std::size_t chunk_pages = 1;
   std::size_t threads = 1;
@@ -74,6 +84,7 @@ ProbeArgs parse_args(int argc, char** argv) {
     else if (k == "--wait") a.wait = val("--wait");
     else if (k == "--topology") a.topology = val("--topology");
     else if (k == "--working-set-mb") a.working_set_mb = std::stoull(val("--working-set-mb"));
+    else if (k == "--a3-total-mb") a.a3_total_mb = std::stoull(val("--a3-total-mb"));
     else if (k == "--samples") a.samples = std::stoull(val("--samples"));
     else if (k == "--chunk-pages") a.chunk_pages = std::stoull(val("--chunk-pages"));
     else if (k == "--threads") a.threads = std::stoull(val("--threads"));
@@ -92,21 +103,34 @@ ProbeArgs parse_args(int argc, char** argv) {
 }
 
 // ============================================================================
-// SIGBUS signal-safe global state (used only by Exp A2 sigbus_* and Exp A5 sigbus)
+// SIGBUS signal handler state (Linux-specific experimental probe; ioctl is not
+// POSIX async-signal-safe, so out-of-range or failed resolutions fail-fast).
 // ============================================================================
 struct SigbusContext {
   int uffd = -1;
   uint8_t* dst_base = nullptr;
   std::size_t dst_len = 0;
-  uint8_t* src_base = nullptr;  // 1-to-1 mapped by page_idx from dst_base
+  uint8_t* src_base = nullptr;
   bool use_move = false;
   std::atomic<uint64_t> last_enter_ns{0};
   std::atomic<uint64_t> last_exit_ns{0};
   std::atomic<uint64_t> handled{0};
   std::atomic<uint64_t> errors{0};
+  std::atomic<int> last_errno{0};
 };
 
 static SigbusContext g_sigbus;
+
+void sigbus_fail_fast(int err) noexcept {
+  g_sigbus.last_errno.store(err, std::memory_order_relaxed);
+  g_sigbus.errors.fetch_add(1, std::memory_order_relaxed);
+  struct sigaction dfl{};
+  dfl.sa_handler = SIG_DFL;
+  sigemptyset(&dfl.sa_mask);
+  ::sigaction(SIGBUS, &dfl, nullptr);
+  ::raise(SIGBUS);
+  ::_exit(128 + SIGBUS);
+}
 
 void sigbus_handler(int /*sig*/, siginfo_t* si, void* /*ucontext*/) {
   const uint64_t t_enter = now_ns();
@@ -115,32 +139,37 @@ void sigbus_handler(int /*sig*/, siginfo_t* si, void* /*ucontext*/) {
   auto addr = reinterpret_cast<uintptr_t>(si->si_addr);
   auto base = reinterpret_cast<uintptr_t>(g_sigbus.dst_base);
   if (addr < base || addr >= base + g_sigbus.dst_len) {
-    g_sigbus.errors.fetch_add(1, std::memory_order_relaxed);
-    return;
+    sigbus_fail_fast(EFAULT);
   }
   const std::size_t page_idx = (addr - base) / kPageSize;
   void* dst_page = g_sigbus.dst_base + page_idx * kPageSize;
   void* src_page = g_sigbus.src_base + page_idx * kPageSize;
 
-  int rc = 0;
-  if (g_sigbus.use_move) {
-    uffdio_move m{};
-    m.dst = reinterpret_cast<uint64_t>(dst_page);
-    m.src = reinterpret_cast<uint64_t>(src_page);
-    m.len = kPageSize;
-    rc = ::ioctl(g_sigbus.uffd, UFFDIO_MOVE, &m);
-  } else {
-    uffdio_copy c{};
-    c.dst = reinterpret_cast<uint64_t>(dst_page);
-    c.src = reinterpret_cast<uint64_t>(src_page);
-    c.len = kPageSize;
-    rc = ::ioctl(g_sigbus.uffd, UFFDIO_COPY, &c);
+  std::size_t done = 0;
+  while (done < kPageSize) {
+    int rc = 0;
+    if (g_sigbus.use_move) {
+      uffdio_move m{};
+      m.dst = reinterpret_cast<uint64_t>(static_cast<uint8_t*>(dst_page) + done);
+      m.src = reinterpret_cast<uint64_t>(static_cast<uint8_t*>(src_page) + done);
+      m.len = kPageSize - done;
+      rc = ::ioctl(g_sigbus.uffd, UFFDIO_MOVE, &m);
+      if (m.move > 0) done += static_cast<std::size_t>(m.move);
+    } else {
+      uffdio_copy c{};
+      c.dst = reinterpret_cast<uint64_t>(static_cast<uint8_t*>(dst_page) + done);
+      c.src = reinterpret_cast<uint64_t>(static_cast<uint8_t*>(src_page) + done);
+      c.len = kPageSize - done;
+      rc = ::ioctl(g_sigbus.uffd, UFFDIO_COPY, &c);
+      if (c.copy > 0) done += static_cast<std::size_t>(c.copy);
+    }
+    if (rc == 0) continue;
+    if (errno == EAGAIN) continue;
+    if (errno == EEXIST) break;
+    sigbus_fail_fast(errno);
   }
-  if (rc != 0 && errno != EEXIST) {
-    g_sigbus.errors.fetch_add(1, std::memory_order_relaxed);
-  } else {
-    g_sigbus.handled.fetch_add(1, std::memory_order_relaxed);
-  }
+
+  g_sigbus.handled.fetch_add(1, std::memory_order_relaxed);
   g_sigbus.last_exit_ns.store(now_ns(), std::memory_order_relaxed);
 }
 
@@ -151,7 +180,6 @@ int run_exp_a1(const ProbeArgs& args) {
   const std::size_t total_bytes = args.working_set_mb * 1024ULL * 1024ULL;
   const std::size_t num_pages = total_bytes / kPageSize;
 
-  // 1. Registration / Unregistration cost: 1 x 512 MiB vs 128 x 4 MiB
   double single_reg_us = 0.0, single_unreg_us = 0.0;
   double multi_reg_us = 0.0, multi_unreg_us = 0.0;
   {
@@ -181,7 +209,6 @@ int run_exp_a1(const ProbeArgs& args) {
     multi_unreg_us = static_cast<double>(m2 - m1) / 1000.0;
   }
 
-  // 2. Resident hot-path read/write comparison (plain mmap vs uffd MISSING vs uffd WP_ASYNC)
   struct HotPathResult {
     std::string variant;
     double read_ops_s = 0.0;
@@ -214,8 +241,7 @@ int run_exp_a1(const ProbeArgs& args) {
       uffd->writeprotect(region.data(), total_bytes, true);
     }
 
-    const std::size_t resident = uzswap::uffd::count_resident_pages(region.data(), total_bytes);
-    if (resident != num_pages) {
+    if (uzswap::uffd::count_resident_pages(region.data(), total_bytes) != num_pages) {
       throw std::runtime_error("Exp A1 requires 100% resident pages");
     }
 
@@ -225,7 +251,6 @@ int run_exp_a1(const ProbeArgs& args) {
     rusage ru_b{}, ru_a{};
     getrusage(RUSAGE_SELF, &ru_b);
 
-    // Pure resident read pass
     LatencyHistogram read_h;
     const uint64_t r0 = now_ns();
     for (std::size_t p = 0; p < num_pages; ++p) {
@@ -238,7 +263,6 @@ int run_exp_a1(const ProbeArgs& args) {
     res.read_p50_us = read_h.percentile_us(0.50);
     res.read_p99_us = read_h.percentile_us(0.99);
 
-    // First write pass (triggers WP_ASYNC fault-clear on uffd_wp_async)
     LatencyHistogram fw_h;
     const uint64_t fw0 = now_ns();
     for (std::size_t p = 0; p < num_pages; ++p) {
@@ -252,7 +276,6 @@ int run_exp_a1(const ProbeArgs& args) {
     res.first_write_p50_us = fw_h.percentile_us(0.50);
     res.first_write_p99_us = fw_h.percentile_us(0.99);
 
-    // Second (steady-state) write pass (WP already cleared)
     LatencyHistogram sw_h;
     const uint64_t sw0 = now_ns();
     for (std::size_t p = 0; p < num_pages; ++p) {
@@ -309,7 +332,7 @@ int run_exp_a1(const ProbeArgs& args) {
 }
 
 // ============================================================================
-// Exp A2: Single-Page Fault 4-Stage Breakdown (T_notify / T_resolve / T_resume)
+// Exp A2: Single-Page Fault 4-Stage Breakdown (with t3 < t2 overlap count)
 // ============================================================================
 int run_exp_a2(const ProbeArgs& args) {
   const std::size_t samples = args.samples;
@@ -320,11 +343,9 @@ int run_exp_a2(const ProbeArgs& args) {
 
   MmapRegion dst(region_bytes);
   MmapRegion src(region_bytes);
-  // Pre-populate source pages so UFFDIO_MOVE has real anonymous pages with valid checksums
   for (std::size_t i = 0; i < samples; ++i) {
     uzswap::bench::fill_page(src.page_ptr(i), i, DataPattern::kHigh, args.seed);
   }
-  // Ensure dst is completely non-resident
   if (::madvise(dst.data(), region_bytes, MADV_DONTNEED) != 0) {
     throw std::runtime_error("madvise(MADV_DONTNEED) failed");
   }
@@ -333,6 +354,7 @@ int run_exp_a2(const ProbeArgs& args) {
   }
 
   LatencyHistogram h_total, h_notify, h_resolve, h_resume;
+  uint64_t overlap_t3_before_t2 = 0;
   uint64_t checksum_errors = 0;
 
   if (is_sigbus) {
@@ -347,6 +369,7 @@ int run_exp_a2(const ProbeArgs& args) {
     g_sigbus.use_move = use_move;
     g_sigbus.handled.store(0);
     g_sigbus.errors.store(0);
+    g_sigbus.last_errno.store(0);
 
     struct sigaction sa{}, old_sa{};
     sa.sa_sigaction = sigbus_handler;
@@ -361,7 +384,7 @@ int run_exp_a2(const ProbeArgs& args) {
     for (std::size_t i = 0; i < samples; ++i) {
       uint8_t* ptr = dst.page_ptr(i);
       const uint64_t t0 = now_ns();
-      volatile uint8_t first_byte = ptr[0];  // Triggers SIGBUS
+      volatile uint8_t first_byte = ptr[0];
       (void)first_byte;
       const uint64_t t3 = now_ns();
 
@@ -369,9 +392,14 @@ int run_exp_a2(const ProbeArgs& args) {
       const uint64_t t2 = g_sigbus.last_exit_ns.load(std::memory_order_relaxed);
 
       h_total.record_ns(t3 - t0);
-      if (t1 >= t0) h_notify.record_ns(t1 - t0);
-      if (t2 >= t1) h_resolve.record_ns(t2 - t1);
-      if (t3 >= t2) h_resume.record_ns(t3 - t2);
+      h_notify.record_ns(t1 > t0 ? (t1 - t0) : 0);
+      h_resolve.record_ns(t2 > t1 ? (t2 - t1) : 0);
+      if (t3 < t2) {
+        ++overlap_t3_before_t2;
+        h_resume.record_ns(0);
+      } else {
+        h_resume.record_ns(t3 - t2);
+      }
 
       if (!uzswap::bench::verify_page(ptr, i)) ++checksum_errors;
     }
@@ -380,8 +408,6 @@ int run_exp_a2(const ProbeArgs& args) {
     checksum_errors += g_sigbus.errors.load();
   } else {
     uint64_t feats = use_move ? UFFD_FEATURE_MOVE : 0;
-    // Always open userfaultfd with O_NONBLOCK: Linux userfaultfd_poll() returns
-    // EPOLLERR when O_NONBLOCK is not set!
     UffdFd uffd(O_CLOEXEC | O_NONBLOCK, feats);
     uffd.register_range(dst.data(), region_bytes, UFFDIO_REGISTER_MODE_MISSING);
 
@@ -408,7 +434,7 @@ int run_exp_a2(const ProbeArgs& args) {
           if (pr <= 0) continue;
           n = ::read(uffd.fd(), &msg, sizeof(msg));
         } else if (args.wait == "hybrid_spin") {
-          const uint64_t spin_deadline = now_ns() + 100'000ULL;  // 100 us spin
+          const uint64_t spin_deadline = now_ns() + 100'000ULL;
           while (!stop.load(std::memory_order_relaxed)) {
             n = ::read(uffd.fd(), &msg, sizeof(msg));
             if (n > 0) break;
@@ -420,7 +446,6 @@ int run_exp_a2(const ProbeArgs& args) {
             }
           }
         } else {
-          // busy_poll_pinned
           n = ::read(uffd.fd(), &msg, sizeof(msg));
           if (n <= 0) continue;
         }
@@ -430,19 +455,23 @@ int run_exp_a2(const ProbeArgs& args) {
         const uintptr_t addr = msg.arg.pagefault.address & ~(kPageSize - 1);
         const std::size_t idx =
             (addr - reinterpret_cast<uintptr_t>(dst.data())) / kPageSize;
-        int rc = 0;
+        UffdFd::ResolveResult r{};
         if (use_zero) {
-          rc = uffd.zeropage_raw(reinterpret_cast<void*>(addr), kPageSize);
+          r = uffd.zeropage_range(reinterpret_cast<void*>(addr), kPageSize);
         } else if (use_move) {
-          rc = uffd.move_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx), kPageSize);
+          r = uffd.move_range(reinterpret_cast<void*>(addr), src.page_ptr(idx), kPageSize);
         } else {
-          rc = uffd.copy_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx), kPageSize);
+          r = uffd.copy_range(reinterpret_cast<void*>(addr), src.page_ptr(idx), kPageSize);
         }
         const uint64_t t2 = now_ns();
         last_t1.store(t1, std::memory_order_relaxed);
         last_t2.store(t2, std::memory_order_relaxed);
         last_seq.store(++seq, std::memory_order_release);
-        if (rc != 0) handler_errors.fetch_add(1, std::memory_order_relaxed);
+        if (r.rc != 0) {
+          handler_errors.fetch_add(1, std::memory_order_relaxed);
+          std::fprintf(stderr, "Exp A2 resolve failed: errno=%d done=%zu\n", r.err, r.done);
+          std::abort();  // Fail fast rather than deadlocking the faulting thread
+        }
       }
     });
 
@@ -458,7 +487,6 @@ int run_exp_a2(const ProbeArgs& args) {
       (void)b;
       const uint64_t t3 = now_ns();
 
-      // Wait for handler to publish t1/t2 for this fault (strictly after t3 is captured).
       while (last_seq.load(std::memory_order_acquire) < i + 1) {
       }
       const uint64_t t1 = last_t1.load(std::memory_order_relaxed);
@@ -467,7 +495,12 @@ int run_exp_a2(const ProbeArgs& args) {
       h_total.record_ns(t3 - t0);
       h_notify.record_ns(t1 > t0 ? (t1 - t0) : 0);
       h_resolve.record_ns(t2 > t1 ? (t2 - t1) : 0);
-      h_resume.record_ns(t3 > t2 ? (t3 - t2) : 0);
+      if (t3 < t2) {
+        ++overlap_t3_before_t2;
+        h_resume.record_ns(0);
+      } else {
+        h_resume.record_ns(t3 - t2);
+      }
 
       if (!use_zero && !uzswap::bench::verify_page(ptr, i)) {
         ++checksum_errors;
@@ -485,6 +518,7 @@ int run_exp_a2(const ProbeArgs& args) {
             << "  \"mode\": \"" << args.mode << "\",\n"
             << "  \"wait\": \"" << (is_sigbus ? "sigbus_inline" : args.wait) << "\",\n"
             << "  \"samples\": " << samples << ",\n"
+            << "  \"overlap_t3_before_t2\": " << overlap_t3_before_t2 << ",\n"
             << "  \"checksum_errors\": " << checksum_errors << ",\n"
             << "  \"t_total_us\": {\"mean\": " << h_total.mean_us()
             << ", \"p50\": " << h_total.percentile_us(0.50)
@@ -504,14 +538,17 @@ int run_exp_a2(const ProbeArgs& args) {
 }
 
 // ============================================================================
-// Exp A3: Multi-Page Chunk Batch Recovery & LZ4 Amortization Inflection Point
+// Exp A3: Fixed-Working-Set Multi-Page Chunk Recovery & LZ4 Analysis
+// - Fixes total working set across all chunk sizes (default 64 MiB = 16,384 pages)
+// - Reports: first-byte wait, amortized-if-full-chunk, end-to-end BW (incl. verify),
+//   handler RUSAGE_THREAD minflt, and handler t_decomp vs t_ioctl breakdown!
 // ============================================================================
 int run_exp_a3(const ProbeArgs& args) {
   const std::size_t chunk_pages = args.chunk_pages;
   const std::size_t chunk_bytes = chunk_pages * kPageSize;
-  const std::size_t num_chunks = args.samples;
-  const std::size_t total_pages = num_chunks * chunk_pages;
-  const std::size_t total_bytes = total_pages * kPageSize;
+  const std::size_t total_bytes = args.a3_total_mb * 1024ULL * 1024ULL;
+  const std::size_t total_pages = total_bytes / kPageSize;
+  const std::size_t num_chunks = total_pages / chunk_pages;
   const bool use_move = (args.mode == "move");
 
   MmapRegion dst(total_bytes);
@@ -520,7 +557,6 @@ int run_exp_a3(const ProbeArgs& args) {
     uzswap::bench::fill_page(src.page_ptr(p), p, DataPattern::kHigh, args.seed);
   }
 
-  // Optionally pre-compress each chunk with LZ4 to measure real chunk ratio & decompression cost.
   std::vector<std::vector<char>> compressed_chunks;
   double chunk_lz4_ratio = 1.0;
   if (args.with_lz4) {
@@ -543,14 +579,17 @@ int run_exp_a3(const ProbeArgs& args) {
     throw std::runtime_error("madvise failed in Exp A3");
   }
 
-  // Staging buffer for LZ4 decompression (page-aligned anonymous memory for COPY/MOVE)
   MmapRegion decomp_buf(chunk_bytes);
+  // Pre-touch staging buffer so initial allocation happens before timed run
+  for (std::size_t p = 0; p < chunk_pages; ++p) decomp_buf.page_ptr(p)[0] = 0;
 
   UffdFd uffd(O_CLOEXEC | O_NONBLOCK, use_move ? UFFD_FEATURE_MOVE : 0);
   uffd.register_range(dst.data(), total_bytes, UFFDIO_REGISTER_MODE_MISSING);
 
   std::atomic<bool> stop{false};
   std::atomic<uint64_t> handler_errors{0};
+  LatencyHistogram h_decomp, h_ioctl;
+  long handler_minflt = 0;
   Barrier ready_barrier(2);
 
   std::thread handler([&] {
@@ -558,6 +597,9 @@ int run_exp_a3(const ProbeArgs& args) {
       uzswap::uffd::pin_current_thread_to_cpu(1);
     }
     ready_barrier.arrive_and_wait();
+
+    rusage ru_b{}, ru_a{};
+    getrusage(RUSAGE_THREAD, &ru_b);
 
     uffd_msg msg{};
     while (!stop.load(std::memory_order_relaxed)) {
@@ -577,19 +619,32 @@ int run_exp_a3(const ProbeArgs& args) {
 
       if (args.with_lz4) {
         const auto& cbuf = compressed_chunks[chunk_idx];
+        const uint64_t d0 = now_ns();
         int out_n = LZ4_decompress_safe(
             cbuf.data(), static_cast<char*>(decomp_buf.data()),
             static_cast<int>(cbuf.size()), static_cast<int>(chunk_bytes));
+        const uint64_t d1 = now_ns();
+        h_decomp.record_ns(d1 - d0);
         if (out_n != static_cast<int>(chunk_bytes)) {
           handler_errors.fetch_add(1, std::memory_order_relaxed);
         }
         chunk_src = decomp_buf.data();
       }
 
-      int rc = use_move ? uffd.move_raw(chunk_dst, chunk_src, chunk_bytes)
-                        : uffd.copy_raw(chunk_dst, chunk_src, chunk_bytes);
-      if (rc != 0) handler_errors.fetch_add(1, std::memory_order_relaxed);
+      const uint64_t i0 = now_ns();
+      auto r = use_move ? uffd.move_range(chunk_dst, chunk_src, chunk_bytes)
+                        : uffd.copy_range(chunk_dst, chunk_src, chunk_bytes);
+      const uint64_t i1 = now_ns();
+      h_ioctl.record_ns(i1 - i0);
+      if (r.rc != 0) {
+        handler_errors.fetch_add(1, std::memory_order_relaxed);
+        std::fprintf(stderr, "Exp A3 resolve failed: errno=%d done=%zu\n", r.err, r.done);
+        std::abort();
+      }
     }
+
+    getrusage(RUSAGE_THREAD, &ru_a);
+    handler_minflt = ru_a.ru_minflt - ru_b.ru_minflt;
   });
 
   if (args.wait == "busy_poll_pinned") {
@@ -602,13 +657,11 @@ int run_exp_a3(const ProbeArgs& args) {
   const uint64_t run_t0 = now_ns();
   for (std::size_t c = 0; c < num_chunks; ++c) {
     const uint64_t t0 = now_ns();
-    // Touch first page of chunk -> triggers single uffd fault that restores all chunk_pages
     volatile uint8_t b = dst.page_ptr(c * chunk_pages)[0];
     (void)b;
     const uint64_t t1 = now_ns();
     chunk_hist.record_ns(t1 - t0);
 
-    // Verify all pages in the restored chunk (untimed, or verify integrity)
     for (std::size_t k = 0; k < chunk_pages; ++k) {
       const std::size_t p = c * chunk_pages + k;
       if (!uzswap::bench::verify_page(dst.page_ptr(p), p)) ++checksum_errors;
@@ -620,43 +673,48 @@ int run_exp_a3(const ProbeArgs& args) {
   handler.join();
   checksum_errors += handler_errors.load();
 
-  const double chunk_p50_us = chunk_hist.percentile_us(0.50);
-  const double chunk_p99_us = chunk_hist.percentile_us(0.99);
-  const double chunk_mean_us = chunk_hist.mean_us();
-  const double per_page_p50_us = chunk_p50_us / static_cast<double>(chunk_pages);
-  const double per_page_mean_us = chunk_mean_us / static_cast<double>(chunk_pages);
-  const double bw_mb_s = (per_page_mean_us > 0.0)
-                             ? ((static_cast<double>(kPageSize) / (per_page_mean_us * 1e-6)) /
-                                (1024.0 * 1024.0))
-                             : 0.0;
+  const double elapsed_ms = static_cast<double>(run_t1 - run_t0) / 1e6;
+  const double end_to_end_bw_mb_s =
+      elapsed_ms > 0.0 ? (static_cast<double>(args.a3_total_mb) / (elapsed_ms / 1000.0)) : 0.0;
+  const double first_byte_p50_us = chunk_hist.percentile_us(0.50);
+  const double first_byte_p99_us = chunk_hist.percentile_us(0.99);
+  const double first_byte_mean_us = chunk_hist.mean_us();
+  const double per_page_full_util_p50_us = first_byte_p50_us / static_cast<double>(chunk_pages);
+  const double per_page_full_util_mean_us = first_byte_mean_us / static_cast<double>(chunk_pages);
 
   std::cout << std::fixed << std::setprecision(3);
   std::cout << "{\n"
             << "  \"exp\": \"a3\",\n"
             << "  \"mode\": \"" << args.mode << "\",\n"
             << "  \"wait\": \"" << args.wait << "\",\n"
+            << "  \"a3_total_mb\": " << args.a3_total_mb << ",\n"
             << "  \"chunk_pages\": " << chunk_pages << ",\n"
             << "  \"chunk_kb\": " << (chunk_bytes / 1024) << ",\n"
             << "  \"with_lz4\": " << (args.with_lz4 ? "true" : "false") << ",\n"
             << "  \"chunk_lz4_ratio\": " << chunk_lz4_ratio << ",\n"
             << "  \"num_chunks\": " << num_chunks << ",\n"
-            << "  \"elapsed_ms\": " << (static_cast<double>(run_t1 - run_t0) / 1e6) << ",\n"
-            << "  \"chunk_p50_us\": " << chunk_p50_us << ",\n"
-            << "  \"chunk_p99_us\": " << chunk_p99_us << ",\n"
-            << "  \"chunk_mean_us\": " << chunk_mean_us << ",\n"
-            << "  \"per_page_p50_us\": " << per_page_p50_us << ",\n"
-            << "  \"per_page_mean_us\": " << per_page_mean_us << ",\n"
-            << "  \"effective_bw_mb_s\": " << bw_mb_s << ",\n"
+            << "  \"elapsed_ms\": " << elapsed_ms << ",\n"
+            << "  \"end_to_end_bw_mb_s\": " << end_to_end_bw_mb_s << ",\n"
+            << "  \"first_byte_p50_us\": " << first_byte_p50_us << ",\n"
+            << "  \"first_byte_p99_us\": " << first_byte_p99_us << ",\n"
+            << "  \"first_byte_mean_us\": " << first_byte_mean_us << ",\n"
+            << "  \"per_page_full_util_p50_us\": " << per_page_full_util_p50_us << ",\n"
+            << "  \"per_page_full_util_mean_us\": " << per_page_full_util_mean_us << ",\n"
+            << "  \"handler_decomp_p50_us\": " << h_decomp.percentile_us(0.50) << ",\n"
+            << "  \"handler_ioctl_p50_us\": " << h_ioctl.percentile_us(0.50) << ",\n"
+            << "  \"handler_minflt\": " << handler_minflt << ",\n"
             << "  \"checksum_errors\": " << checksum_errors << "\n"
             << "}\n";
   return checksum_errors == 0 ? 0 : 1;
 }
 
 // ============================================================================
-// Exp A4: madvise(MADV_DONTNEED) TLB Shootdown & PAGEMAP_SCAN WP_ASYNC Tax
+// Exp A4: Race-Free madvise(MADV_DONTNEED) & Dirty-Page (PAGE_IS_WRITTEN) Scan
+// - Disjoint per-thread pre-touched slices for background threads (0 data races)
+// - Explicit 3-class dirty tracking (read-hot / cold / sparse-written) with
+//   per-page set membership check AND post-reset rescan check == 0!
 // ============================================================================
 int run_exp_a4(const ProbeArgs& args) {
-  // Part 1: madvise(MADV_DONTNEED) batch size vs active threads (TLB shootdown)
   const std::size_t evict_pages = 16384;  // 64 MiB evictable region
   const std::size_t evict_bytes = evict_pages * kPageSize;
   const std::size_t batch_pages = args.batch_pages;
@@ -668,25 +726,38 @@ int run_exp_a4(const ProbeArgs& args) {
     region.page_ptr(p)[0] = static_cast<uint8_t>(p & 0xff);
   }
 
-  // Background threads touching a separate shared buffer in the same mm to force TLB shootdown IPIs
-  MmapRegion noise_buf(4 * 1024 * 1024);
+  // Strictly disjoint per-thread pre-touched slices (no cross-thread data race!)
+  constexpr std::size_t kSlicePagesPerThread = 128;  // 512 KiB per background thread
+  const std::size_t bg_threads = (args.threads > 1) ? (args.threads - 1) : 0;
+  std::unique_ptr<MmapRegion> noise_buf;
+  if (bg_threads > 0) {
+    noise_buf = std::make_unique<MmapRegion>(bg_threads * kSlicePagesPerThread * kPageSize);
+    for (std::size_t p = 0; p < noise_buf->num_pages(); ++p) {
+      noise_buf->page_ptr(p)[0] = 1;
+    }
+  }
+
   std::atomic<bool> stop_noise{false};
   std::vector<std::thread> noise_threads;
   std::unique_ptr<Barrier> noise_ready;
-  if (args.threads > 1) {
-    noise_ready = std::make_unique<Barrier>(args.threads);
-    for (std::size_t t = 1; t < args.threads; ++t) {
+  StartGate noise_start;
+  if (bg_threads > 0) {
+    noise_ready = std::make_unique<Barrier>(bg_threads + 1);
+    for (std::size_t t = 0; t < bg_threads; ++t) {
       noise_threads.emplace_back([&, t] {
+        const std::size_t slice_base = t * kSlicePagesPerThread;
         noise_ready->arrive_and_wait();
-        std::size_t idx = t * 17;
+        noise_start.wait();
+        std::size_t offset = 0;
         while (!stop_noise.load(std::memory_order_relaxed)) {
-          volatile uint8_t* p = noise_buf.page_ptr(idx % noise_buf.num_pages());
-          *p = static_cast<uint8_t>(*p + 1);
-          idx += 1;
+          uint8_t* p = noise_buf->page_ptr(slice_base + offset);
+          p[0] = static_cast<uint8_t>(p[0] + 1);  // Exclusively owned by thread t
+          offset = (offset + 1 == kSlicePagesPerThread) ? 0 : (offset + 1);
         }
       });
     }
     noise_ready->arrive_and_wait();
+    noise_start.release();
   }
 
   LatencyHistogram madv_hist;
@@ -706,7 +777,11 @@ int run_exp_a4(const ProbeArgs& args) {
   const double madv_total_us = static_cast<double>(m1 - m0) / 1000.0;
   const double madv_per_page_us = madv_total_us / static_cast<double>(evict_pages);
 
-  // Part 2: UFFD_FEATURE_WP_ASYNC + PAGEMAP_SCAN over 512 MiB
+  // Part 2: UFFD_FEATURE_WP_ASYNC + PAGEMAP_SCAN dirty-page (write) tracking
+  // Three disjoint page classes:
+  // - sparse-written: (p % 100) < dirty_pct  -> written after WP (MUST be reported)
+  // - read-hot:       (p % 100) in [dirty_pct, min(100, dirty_pct+20)) -> read 4x (MUST NOT be reported)
+  // - cold:           remaining pages -> untouched (MUST NOT be reported)
   const std::size_t scan_bytes = args.working_set_mb * 1024ULL * 1024ULL;
   const std::size_t scan_pages = scan_bytes / kPageSize;
   MmapRegion scan_reg(scan_bytes);
@@ -719,14 +794,29 @@ int run_exp_a4(const ProbeArgs& args) {
                       UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_WP);
   uffd.writeprotect(scan_reg.data(), scan_bytes, true);
 
-  // Dirty requested percentage of pages (strided)
+  std::vector<uint8_t> expected_written_bitmap(scan_pages, 0);
   std::size_t expected_dirty = 0;
+  std::size_t read_hot_pages = 0;
+  std::size_t cold_pages = 0;
+  uint64_t read_sink = 0;
+  const std::size_t read_hot_end = std::min<std::size_t>(100, args.dirty_pct + 20);
+
   for (std::size_t p = 0; p < scan_pages; ++p) {
-    if ((p % 100) < args.dirty_pct) {
+    const std::size_t mod = p % 100;
+    if (mod < args.dirty_pct) {
       scan_reg.page_ptr(p)[0] = 2;
+      expected_written_bitmap[p] = 1;
       ++expected_dirty;
+    } else if (mod < read_hot_end) {
+      for (int r = 0; r < 4; ++r) {
+        read_sink += static_cast<volatile uint8_t*>(scan_reg.page_ptr(p))[0];
+      }
+      ++read_hot_pages;
+    } else {
+      ++cold_pages;
     }
   }
+  (void)read_sink;
 
   int pm_fd = ::open("/proc/self/pagemap", O_RDONLY);
   if (pm_fd < 0) throw std::runtime_error("open(/proc/self/pagemap) failed");
@@ -745,14 +835,34 @@ int run_exp_a4(const ProbeArgs& args) {
   const uint64_t s0 = now_ns();
   long regions_found = ::ioctl(pm_fd, PAGEMAP_SCAN, &scan_arg);
   const uint64_t s1 = now_ns();
-  ::close(pm_fd);
-
   if (regions_found < 0) {
+    ::close(pm_fd);
     throw std::runtime_error(std::string("PAGEMAP_SCAN failed: ") + std::strerror(errno));
   }
+
+  // Per-page exact membership verification
+  std::vector<uint8_t> found_bitmap(scan_pages, 0);
   std::size_t written_pages_found = 0;
+  const uint64_t base_addr = reinterpret_cast<uint64_t>(scan_reg.data());
   for (long i = 0; i < regions_found; ++i) {
-    written_pages_found += (out_vec[i].end - out_vec[i].start) / kPageSize;
+    const std::size_t p_start = (out_vec[i].start - base_addr) / kPageSize;
+    const std::size_t p_end = (out_vec[i].end - base_addr) / kPageSize;
+    for (std::size_t p = p_start; p < p_end; ++p) {
+      found_bitmap[p] = 1;
+      ++written_pages_found;
+    }
+  }
+  const bool exact_set_match = (found_bitmap == expected_written_bitmap);
+
+  // Verify post-reset rescan finds 0 dirty pages
+  scan_arg.walk_end = 0;
+  long rescan_regions = ::ioctl(pm_fd, PAGEMAP_SCAN, &scan_arg);
+  ::close(pm_fd);
+  std::size_t rescan_dirty_found = 0;
+  if (rescan_regions > 0) {
+    for (long i = 0; i < rescan_regions; ++i) {
+      rescan_dirty_found += (out_vec[i].end - out_vec[i].start) / kPageSize;
+    }
   }
 
   const double scan_ms = static_cast<double>(s1 - s0) / 1e6;
@@ -771,20 +881,24 @@ int run_exp_a4(const ProbeArgs& args) {
             << "    \"batch_p50_us\": " << madv_hist.percentile_us(0.50) << ",\n"
             << "    \"batch_p99_us\": " << madv_hist.percentile_us(0.99) << "\n"
             << "  },\n"
-            << "  \"pagemap_scan\": {\n"
+            << "  \"dirty_tracking\": {\n"
             << "    \"working_set_mb\": " << args.working_set_mb << ",\n"
             << "    \"dirty_pct\": " << args.dirty_pct << ",\n"
             << "    \"expected_dirty\": " << expected_dirty << ",\n"
+            << "    \"read_hot_pages\": " << read_hot_pages << ",\n"
+            << "    \"cold_pages\": " << cold_pages << ",\n"
             << "    \"written_pages_found\": " << written_pages_found << ",\n"
+            << "    \"exact_set_match\": " << (exact_set_match ? "true" : "false") << ",\n"
+            << "    \"rescan_dirty_found\": " << rescan_dirty_found << ",\n"
             << "    \"scan_ms\": " << scan_ms << ",\n"
             << "    \"us_per_1k_pages\": " << scan_us_per_kpage << "\n"
             << "  }\n"
             << "}\n";
-  return (written_pages_found == expected_dirty) ? 0 : 1;
+  return (exact_set_match && rescan_dirty_found == 0) ? 0 : 1;
 }
 
 // ============================================================================
-// Exp A5: Multi-Threaded Concurrent Fault Scaling across 4 Topologies
+// Exp A5: Multi-Threaded Concurrent Fault Scaling with CPU & Ctx-Switch Budget
 // ============================================================================
 int run_exp_a5(const ProbeArgs& args) {
   const std::size_t threads = args.threads;
@@ -829,6 +943,7 @@ int run_exp_a5(const ProbeArgs& args) {
     g_sigbus.use_move = use_move;
     g_sigbus.handled.store(0);
     g_sigbus.errors.store(0);
+    g_sigbus.last_errno.store(0);
 
     struct sigaction sa{};
     sa.sa_sigaction = sigbus_handler;
@@ -859,17 +974,19 @@ int run_exp_a5(const ProbeArgs& args) {
           const uintptr_t addr = msg.arg.pagefault.address & ~(kPageSize - 1);
           const std::size_t idx =
               (addr - reinterpret_cast<uintptr_t>(dst.data())) / kPageSize;
-          int rc = use_move
-                       ? uffds[s].move_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx),
-                                           kPageSize)
-                       : uffds[s].copy_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx),
-                                           kPageSize);
-          if (rc != 0) handler_errors.fetch_add(1, std::memory_order_relaxed);
+          auto r = use_move
+                       ? uffds[s].move_range(reinterpret_cast<void*>(addr), src.page_ptr(idx),
+                                             kPageSize)
+                       : uffds[s].copy_range(reinterpret_cast<void*>(addr), src.page_ptr(idx),
+                                             kPageSize);
+          if (r.rc != 0 && r.err != EEXIST) {
+            handler_errors.fetch_add(1, std::memory_order_relaxed);
+            std::abort();
+          }
         }
       });
     }
   } else {
-    // single_fd_1h or single_fd_nh
     const std::size_t num_handlers = (args.topology == "single_fd_nh") ? threads : 1;
     uffds.emplace_back(O_CLOEXEC | O_NONBLOCK, use_move ? UFFD_FEATURE_MOVE : 0);
     uffds[0].register_range(dst.data(), total_bytes, UFFDIO_REGISTER_MODE_MISSING);
@@ -887,16 +1004,21 @@ int run_exp_a5(const ProbeArgs& args) {
           const uintptr_t addr = msg.arg.pagefault.address & ~(kPageSize - 1);
           const std::size_t idx =
               (addr - reinterpret_cast<uintptr_t>(dst.data())) / kPageSize;
-          int rc = use_move
-                       ? uffds[0].move_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx),
-                                           kPageSize)
-                       : uffds[0].copy_raw(reinterpret_cast<void*>(addr), src.page_ptr(idx),
-                                           kPageSize);
-          if (rc != 0 && errno != EEXIST) handler_errors.fetch_add(1, std::memory_order_relaxed);
+          auto r = use_move
+                       ? uffds[0].move_range(reinterpret_cast<void*>(addr), src.page_ptr(idx),
+                                             kPageSize)
+                       : uffds[0].copy_range(reinterpret_cast<void*>(addr), src.page_ptr(idx),
+                                             kPageSize);
+          if (r.rc != 0 && r.err != EEXIST) {
+            handler_errors.fetch_add(1, std::memory_order_relaxed);
+            std::abort();
+          }
         }
       });
     }
   }
+
+  const std::size_t total_threads = threads + handlers.size();
 
   std::vector<std::thread> workers;
   workers.reserve(threads);
@@ -926,10 +1048,13 @@ int run_exp_a5(const ProbeArgs& args) {
   }
 
   workers_ready.arrive_and_wait();
+  rusage ru_b{}, ru_a{};
+  getrusage(RUSAGE_SELF, &ru_b);
   const uint64_t t0 = now_ns();
   start_gate.release();
   workers_done.arrive_and_wait();
   const uint64_t t1 = now_ns();
+  getrusage(RUSAGE_SELF, &ru_a);
 
   for (auto& w : workers) w.join();
   stop_handlers.store(true, std::memory_order_relaxed);
@@ -946,6 +1071,12 @@ int run_exp_a5(const ProbeArgs& args) {
   const double elapsed_ms = static_cast<double>(t1 - t0) / 1e6;
   const double faults_per_sec =
       elapsed_ms > 0.0 ? (static_cast<double>(total_pages) / (elapsed_ms / 1000.0)) : 0.0;
+  const double user_ms = timeval_to_ms(ru_a.ru_utime) - timeval_to_ms(ru_b.ru_utime);
+  const double sys_ms = timeval_to_ms(ru_a.ru_stime) - timeval_to_ms(ru_b.ru_stime);
+  const double cpu_s = (user_ms + sys_ms) / 1000.0;
+  const double faults_per_cpu_s = cpu_s > 0.0 ? (static_cast<double>(total_pages) / cpu_s) : 0.0;
+  const long nvcsw = ru_a.ru_nvcsw - ru_b.ru_nvcsw;
+  const long nivcsw = ru_a.ru_nivcsw - ru_b.ru_nivcsw;
 
   std::cout << std::fixed << std::setprecision(3);
   std::cout << "{\n"
@@ -953,9 +1084,15 @@ int run_exp_a5(const ProbeArgs& args) {
             << "  \"topology\": \"" << args.topology << "\",\n"
             << "  \"mode\": \"" << args.mode << "\",\n"
             << "  \"threads\": " << threads << ",\n"
+            << "  \"total_threads\": " << total_threads << ",\n"
             << "  \"total_faults\": " << total_pages << ",\n"
             << "  \"elapsed_ms\": " << elapsed_ms << ",\n"
             << "  \"faults_per_sec\": " << faults_per_sec << ",\n"
+            << "  \"faults_per_cpu_s\": " << faults_per_cpu_s << ",\n"
+            << "  \"user_ms\": " << user_ms << ",\n"
+            << "  \"sys_ms\": " << sys_ms << ",\n"
+            << "  \"nvcsw\": " << nvcsw << ",\n"
+            << "  \"nivcsw\": " << nivcsw << ",\n"
             << "  \"p50_us\": " << merged.percentile_us(0.50) << ",\n"
             << "  \"p99_us\": " << merged.percentile_us(0.99) << ",\n"
             << "  \"p999_us\": " << merged.percentile_us(0.999) << ",\n"

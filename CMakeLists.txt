@@ -99,3 +99,7 @@ add_test(
   NAME SummarizeValidationTest
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_summarize.py
 )
+add_test(
+  NAME SummarizeUffdValidationTest
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_summarize_uffd.py
+)

@@ -83,6 +83,45 @@ TEST(DataPatternTest, MutatePreservesIntegrity) {
   }
 }
 
+TEST(DataPatternTest, CrossPageRandomTailIndependence) {
+  // Regression test for PR #3 P0-1:
+  // Adjacent pages must NOT share overlapping SplitMix64 random-tail sequences,
+  // and 64 KiB (16-page) LZ4 ratio for DataPattern::kHigh must remain stable (~5.9x)
+  // across distinct seeds rather than inflating to ~9x via cross-page duplication.
+  constexpr std::size_t kChunkPages = 16;
+  constexpr std::size_t kChunkBytes = kChunkPages * kPageSize;
+  const int bound = LZ4_compressBound(static_cast<int>(kChunkBytes));
+  std::vector<uint8_t> chunk(kChunkBytes);
+  std::vector<char> comp(static_cast<std::size_t>(bound));
+
+  for (uint64_t seed = 43; seed <= 47; ++seed) {
+    std::unordered_set<uint64_t> tail_words;
+    std::size_t total_tail_words = 0;
+
+    for (std::size_t p = 0; p < kChunkPages; ++p) {
+      uint8_t* page = chunk.data() + p * kPageSize;
+      uzswap::bench::fill_page(page, p, DataPattern::kHigh, seed);
+      // In DataPattern::kHigh, bytes [3456, 4096) are the 640-byte random tail (80 uint64 words).
+      for (std::size_t off = 3456; off + sizeof(uint64_t) <= kPageSize; off += sizeof(uint64_t)) {
+        uint64_t w = 0;
+        std::memcpy(&w, page + off, sizeof(w));
+        tail_words.insert(w);
+        ++total_tail_words;
+      }
+    }
+
+    // Zero cross-page duplication in random tail words
+    EXPECT_EQ(tail_words.size(), total_tail_words) << "seed=" << seed;
+
+    const int c = LZ4_compress_default(reinterpret_cast<const char*>(chunk.data()), comp.data(),
+                                       static_cast<int>(kChunkBytes), bound);
+    ASSERT_GT(c, 0);
+    const double ratio = static_cast<double>(kChunkBytes) / static_cast<double>(c);
+    EXPECT_GE(ratio, 5.2) << "seed=" << seed << " ratio=" << ratio;
+    EXPECT_LE(ratio, 6.4) << "seed=" << seed << " ratio=" << ratio;
+  }
+}
+
 TEST(ZipfGeneratorTest, FullBijectionUniqueness) {
   // Power-of-2 working set (512 MiB = 131,072 pages)
   constexpr std::size_t kN = 131072;

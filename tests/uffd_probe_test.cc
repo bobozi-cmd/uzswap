@@ -74,7 +74,10 @@ TEST(UffdProbeTest, CopyAndMovePreservePageIntegrity) {
   }
 }
 
-TEST(UffdProbeTest, PagemapScanExactDirtyCount) {
+TEST(UffdProbeTest, PagemapScanExactDirtySetAndReset) {
+  // Regression test for PR #3 P0-4:
+  // Verify PAGEMAP_SCAN with PAGE_IS_WRITTEN distinguishes sparse-written pages
+  // from both read-hot and cold pages (exact per-page bitmap), and resets to 0.
   constexpr std::size_t kPages = 256;
   constexpr std::size_t kBytes = kPages * kPageSize;
   MmapRegion reg(kBytes);
@@ -85,11 +88,21 @@ TEST(UffdProbeTest, PagemapScanExactDirtyCount) {
                       UFFDIO_REGISTER_MODE_MISSING | UFFDIO_REGISTER_MODE_WP);
   uffd.writeprotect(reg.data(), kBytes, true);
 
-  std::size_t expected = 0;
-  for (std::size_t i = 0; i < kPages; i += 4) {
-    reg.page_ptr(i)[0] = 2;
-    ++expected;
+  std::vector<uint8_t> expected_bitmap(kPages, 0);
+  uint64_t read_sink = 0;
+  for (std::size_t i = 0; i < kPages; ++i) {
+    if (i % 4 == 0) {
+      reg.page_ptr(i)[0] = 2;  // sparse-written
+      expected_bitmap[i] = 1;
+    } else if (i % 4 == 1) {
+      // read-hot (must NOT be reported as PAGE_IS_WRITTEN)
+      for (int r = 0; r < 8; ++r) {
+        read_sink += static_cast<volatile uint8_t*>(reg.page_ptr(i))[0];
+      }
+    }
+    // i % 4 == 2 or 3: cold untouched
   }
+  (void)read_sink;
 
   int pm_fd = ::open("/proc/self/pagemap", O_RDONLY);
   ASSERT_GE(pm_fd, 0);
@@ -105,14 +118,54 @@ TEST(UffdProbeTest, PagemapScanExactDirtyCount) {
   arg.return_mask = PAGE_IS_WRITTEN;
 
   long nreg = ::ioctl(pm_fd, PAGEMAP_SCAN, &arg);
-  ::close(pm_fd);
   ASSERT_GE(nreg, 0);
 
-  std::size_t found = 0;
+  std::vector<uint8_t> found_bitmap(kPages, 0);
+  const uint64_t base = reinterpret_cast<uint64_t>(reg.data());
   for (long i = 0; i < nreg; ++i) {
-    found += (out[i].end - out[i].start) / kPageSize;
+    const std::size_t s = (out[i].start - base) / kPageSize;
+    const std::size_t e = (out[i].end - base) / kPageSize;
+    for (std::size_t p = s; p < e; ++p) found_bitmap[p] = 1;
   }
-  EXPECT_EQ(found, expected);
+  EXPECT_EQ(found_bitmap, expected_bitmap);
+
+  // Post-reset rescan must report 0 dirty pages
+  arg.walk_end = 0;
+  long rescan_nreg = ::ioctl(pm_fd, PAGEMAP_SCAN, &arg);
+  ::close(pm_fd);
+  ASSERT_GE(rescan_nreg, 0);
+  std::size_t rescan_pages = 0;
+  for (long i = 0; i < rescan_nreg; ++i) {
+    rescan_pages += (out[i].end - out[i].start) / kPageSize;
+  }
+  EXPECT_EQ(rescan_pages, 0U);
+}
+
+TEST(UffdProbeTest, ResolveRangeHandlesMultiPageAndInvalidError) {
+  constexpr std::size_t kPages = 4;
+  constexpr std::size_t kBytes = kPages * kPageSize;
+
+  MmapRegion dst(kBytes);
+  MmapRegion src(kBytes);
+  for (std::size_t i = 0; i < kPages; ++i) {
+    uzswap::bench::fill_page(src.page_ptr(i), i, DataPattern::kHigh, 77);
+  }
+  ASSERT_EQ(::madvise(dst.data(), kBytes, MADV_DONTNEED), 0);
+
+  UffdFd uffd(O_CLOEXEC | O_NONBLOCK, UFFD_FEATURE_MOVE);
+  uffd.register_range(dst.data(), kBytes, UFFDIO_REGISTER_MODE_MISSING);
+
+  auto r = uffd.move_range(dst.data(), src.data(), kBytes);
+  EXPECT_EQ(r.rc, 0);
+  EXPECT_EQ(r.done, kBytes);
+  for (std::size_t i = 0; i < kPages; ++i) {
+    EXPECT_TRUE(uzswap::bench::verify_page(dst.page_ptr(i), i));
+  }
+
+  // Attempting to copy into an already-present range must return EEXIST (non-zero rc)
+  auto r_dup = uffd.copy_range(dst.data(), src.data(), kPageSize);
+  EXPECT_NE(r_dup.rc, 0);
+  EXPECT_EQ(r_dup.err, EEXIST);
 }
 
 }  // namespace
