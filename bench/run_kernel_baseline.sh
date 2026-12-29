@@ -35,7 +35,16 @@ MT_THREADS_LIST="${MT_THREADS_LIST:-4 8}"
 
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
 OUT_DIR="${OUT_DIR:-${REPO_DIR}/bench/results/${RUN_ID}}"
+
+# Protect existing files: a fresh run (RESUME!=1) refuses a non-empty OUT_DIR
+# instead of deleting files. Use a fresh OUT_DIR/RUN_ID or pass RESUME=1.
+if [[ "${RESUME:-0}" != "1" && -d "${OUT_DIR}" ]] && [[ -n "$(ls -A "${OUT_DIR}" 2>/dev/null)" ]]; then
+  echo "Error: OUT_DIR '${OUT_DIR}' already exists and is not empty." >&2
+  echo "Choose a new OUT_DIR / RUN_ID for a fresh run, or set RESUME=1 to resume in place." >&2
+  exit 1
+fi
 mkdir -p "${OUT_DIR}"
+MANIFEST_FILE="${OUT_DIR}/manifest.txt"
 
 if [[ ! -x "${BENCH_BIN}" ]]; then
   echo "Error: ${BENCH_BIN} not found. Build inside pokey-uzswap-run first." >&2
@@ -225,6 +234,8 @@ run_case() {
   local out_file="${OUT_DIR}/${case_name}.json"
   local fp="v3|${profile}|${workload}|${pattern}|t${threads}|r${rep}|ws${WORKING_SET_MB}|mem${mem_limit_label}|swap${swap_total_label}|zpct${zswap_pool_pct_label}|w${warmup_for_group}|ops${ops_for_group}|a${ZIPF_ALPHA}|s${seed}|bin${BENCH_BIN_SHA}"
 
+  echo "${out_file}" >> "${MANIFEST_FILE}"
+
   if [[ "${RESUME:-0}" == "1" ]] && matches_fingerprint "${out_file}" "${fp}"; then
     echo "[skip] ${case_name} (config verified)"
     return 0
@@ -323,6 +334,8 @@ run_fault_probe() {
   local out_file="${OUT_DIR}/fault_probe__${profile}__${pattern}__r${rep}.json"
   local fp="probe_v2|${profile}|${pattern}|r${rep}|ws${WORKING_SET_MB}|mem${MEM_LIMIT_MB}MiB|swap${SWAP_TOTAL_MB}MiB|zpct${ZSWAP_MAX_POOL_PERCENT}|s${PROBE_SAMPLES}|seed${seed}|bin${PROBE_BIN_SHA}"
 
+  echo "${out_file}" >> "${MANIFEST_FILE}"
+
   if [[ "${RESUME:-0}" == "1" ]] && matches_fingerprint "${out_file}" "${fp}"; then
     echo "[skip] fault_probe__${profile}__${pattern}__r${rep}"
     return 0
@@ -381,9 +394,8 @@ PY
 echo "=== uzswap kernel baseline run: ${RUN_ID} (repeats=${REPEATS}, bin=${BENCH_BIN_SHA}) ==="
 echo "Output directory: ${OUT_DIR}"
 
-if [[ "${RESUME:-0}" != "1" ]]; then
-  rm -f "${OUT_DIR}"/*.json "${OUT_DIR}/summary.md"
-fi
+# Build fresh manifest for this exact run's matrix (never deletes unrelated files).
+: > "${MANIFEST_FILE}"
 
 for profile in ${PROFILES}; do
   if ! configure_profile "${profile}"; then
@@ -412,5 +424,5 @@ for profile in ${PROFILES}; do
   fi
 done
 
-python3 "${SCRIPT_DIR}/summarize.py" "${OUT_DIR}" | tee "${OUT_DIR}/summary.md"
+python3 "${SCRIPT_DIR}/summarize.py" --manifest "${MANIFEST_FILE}" "${OUT_DIR}" | tee "${OUT_DIR}/summary.md"
 echo "=== Done. Summary saved to ${OUT_DIR}/summary.md ==="

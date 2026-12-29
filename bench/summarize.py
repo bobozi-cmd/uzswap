@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Summarize repeated uzswap_bench and uzswap_fault_probe JSON outputs into Markdown.
 
-Strictly validates that all repeats within a group share identical fixed configuration
-parameters (excluding repeat index and seed) and contain no duplicate repeat IDs.
-Refuses to merge incompatible configs.
+Features:
+- Optional `--manifest <file>` scopes input strictly to the exact JSON files generated
+  for a run (ignoring unrelated JSONs and stale extra repeats from earlier runs).
+- Strictly validates within-profile fixed config & unique repeat IDs.
+- Strictly validates cross-backend trajectory parity within each (workload, pattern, threads)
+  comparison group: working_set_mb, warmup_ops, ops, write_ratio, zipf_alpha, and per-repeat
+  (repeat -> seed) mapping must match across all compared backends.
 """
 
+import argparse
 import collections
 import glob
 import json
@@ -38,7 +43,6 @@ def fmt_range(vals, fmt="{:,.0f}"):
 def extract_group_config(d: dict, is_probe: bool) -> dict:
     if "group_config" in d and isinstance(d["group_config"], dict):
         return d["group_config"]
-    # Fallback for older JSON files without explicit group_config
     if is_probe:
         return {
             "kind": "fault_probe",
@@ -68,7 +72,7 @@ def extract_group_config(d: dict, is_probe: bool) -> dict:
 
 
 def validate_group(group_label: str, entries: list, is_probe: bool) -> None:
-    """Reject incompatible configs or duplicate repeat numbers within a group."""
+    """Reject incompatible configs or duplicate repeat numbers within a single profile group."""
     ref_cfg = None
     ref_path = None
     seen_repeats = {}
@@ -79,12 +83,12 @@ def validate_group(group_label: str, entries: list, is_probe: bool) -> None:
             ref_cfg = cfg
             ref_path = path
         elif cfg != ref_cfg:
-            diff_keys = [k for k in set(ref_cfg) | set(cfg) if ref_cfg.get(k) != cfg.get(k)]
+            diff_keys = sorted(k for k in set(ref_cfg) | set(cfg) if ref_cfg.get(k) != cfg.get(k))
             raise ValueError(
                 f"Incompatible configs in group {group_label}: "
-                f"{os.path.basename(ref_path)} vs {os.path.basename(path)} differ on {sorted(diff_keys)} "
-                f"({ {k: ref_cfg.get(k) for k in sorted(diff_keys)} } != "
-                f"{ {k: cfg.get(k) for k in sorted(diff_keys)} })"
+                f"{os.path.basename(ref_path)} vs {os.path.basename(path)} differ on {diff_keys} "
+                f"({ {k: ref_cfg.get(k) for k in diff_keys} } != "
+                f"{ {k: cfg.get(k) for k in diff_keys} })"
             )
 
         rep = d.get("repeat")
@@ -97,18 +101,125 @@ def validate_group(group_label: str, entries: list, is_probe: bool) -> None:
             seen_repeats[rep] = path
 
 
-def main() -> int:
-    if len(sys.argv) < 2:
-        print(f"Usage: {sys.argv[0]} <results_dir>", file=sys.stderr)
-        return 2
+def validate_cross_backend_bench(bench_groups: dict) -> None:
+    """Ensure all backends in the same (workload, pattern, threads) group share identical
+    working_set_mb, warmup_ops, ops, write_ratio, zipf_alpha, and per-repeat seeds."""
+    by_comparison = collections.defaultdict(list)
+    for (w, pat, t, prof), entries in bench_groups.items():
+        by_comparison[(w, pat, t)].append((prof, entries))
 
-    result_dir = sys.argv[1]
+    for comp_key, prof_list in by_comparison.items():
+        ref_prof = None
+        ref_sig = None
+        for prof, entries in sorted(prof_list, key=lambda x: x[0]):
+            first = entries[0][1]
+            rep_seeds = sorted((d.get("repeat"), d.get("seed")) for _, d in entries)
+            sig = {
+                "working_set_mb": first.get("working_set_mb"),
+                "warmup_ops": first.get("warmup_ops"),
+                "ops": first.get("ops"),
+                "write_ratio": first.get("write_ratio"),
+                "zipf_alpha": first.get("zipf_alpha"),
+                "repeat_seeds": rep_seeds,
+            }
+            if ref_sig is None:
+                ref_prof = prof
+                ref_sig = sig
+            elif sig != ref_sig:
+                diff_keys = sorted(k for k in ref_sig if ref_sig[k] != sig[k])
+                raise ValueError(
+                    f"Cross-backend mismatch in {comp_key}: "
+                    f"{ref_prof} vs {prof} differ on {diff_keys} "
+                    f"({ {k: ref_sig[k] for k in diff_keys} } != "
+                    f"{ {k: sig[k] for k in diff_keys} })"
+                )
+
+
+def validate_cross_backend_probe(probe_groups: dict) -> None:
+    """Ensure all backends in the same fault_probe pattern group share identical
+    working_set_mb, requested_samples, and repeat count."""
+    by_pattern = collections.defaultdict(list)
+    for (pat, prof), entries in probe_groups.items():
+        by_pattern[pat].append((prof, entries))
+
+    for pat, prof_list in by_pattern.items():
+        ref_prof = None
+        ref_sig = None
+        for prof, entries in sorted(prof_list, key=lambda x: x[0]):
+            first = entries[0][1]
+            gcfg = first.get("group_config", {})
+            sig = {
+                "working_set_mb": first.get("working_set_mb"),
+                "requested_samples": gcfg.get("requested_samples"),
+                "repeats": sorted(d.get("repeat") for _, d in entries),
+            }
+            if ref_sig is None:
+                ref_prof = prof
+                ref_sig = sig
+            elif sig != ref_sig:
+                diff_keys = sorted(k for k in ref_sig if ref_sig[k] != sig[k])
+                raise ValueError(
+                    f"Cross-backend fault_probe mismatch in pattern={pat}: "
+                    f"{ref_prof} vs {prof} differ on {diff_keys} "
+                    f"({ {k: ref_sig[k] for k in diff_keys} } != "
+                    f"{ {k: sig[k] for k in diff_keys} })"
+                )
+
+
+def resolve_input_files(result_dir: str, manifest_path: str | None) -> list[str]:
+    if manifest_path:
+        files = []
+        with open(manifest_path) as f:
+            for line in f:
+                raw = line.strip()
+                if not raw:
+                    continue
+                p = raw if os.path.isabs(raw) else os.path.join(result_dir, raw)
+                if not os.path.isfile(p):
+                    raise FileNotFoundError(f"Manifest entry missing: {p}")
+                files.append(p)
+        return files
+    return sorted(glob.glob(os.path.join(result_dir, "*.json")))
+
+
+def is_benchmark_json(d: dict) -> bool:
+    if not isinstance(d, dict):
+        return False
+    if d.get("kind") == "fault_probe" or ("resident_probe" in d and "fault_in_probe" in d):
+        return True
+    if "workload" in d and "ops_per_sec" in d:
+        return True
+    return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Summarize uzswap benchmark JSON results.")
+    parser.add_argument("results_dir", help="Directory containing JSON result files.")
+    parser.add_argument(
+        "--manifest",
+        default=None,
+        help="Optional newline-separated manifest of JSON files belonging to this run.",
+    )
+    args = parser.parse_args()
+
+    try:
+        paths = resolve_input_files(args.results_dir, args.manifest)
+    except FileNotFoundError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+
     bench_groups = collections.defaultdict(list)
     probe_groups = collections.defaultdict(list)
 
-    for path in sorted(glob.glob(os.path.join(result_dir, "*.json"))):
+    for path in paths:
         with open(path) as f:
             d = json.load(f)
+        if not is_benchmark_json(d):
+            if args.manifest:
+                print(f"ERROR: Manifest entry is not a valid benchmark JSON: {path}", file=sys.stderr)
+                return 1
+            # Ignore unrelated JSON files (e.g. notes.json) when scanning a directory.
+            continue
         if d.get("kind") == "fault_probe" or os.path.basename(path).startswith("fault_probe__"):
             key = (d.get("pattern", ""), d.get("profile", ""))
             probe_groups[key].append((path, d))
@@ -122,15 +233,16 @@ def main() -> int:
             bench_groups[key].append((path, d))
 
     if not bench_groups and not probe_groups:
-        print(f"No JSON files found in {result_dir}", file=sys.stderr)
+        print(f"No benchmark JSON files found in {args.results_dir}", file=sys.stderr)
         return 1
 
-    # Validate every group strictly before emitting output.
     try:
         for key, entries in bench_groups.items():
             validate_group(str(key), entries, is_probe=False)
         for key, entries in probe_groups.items():
             validate_group(f"fault_probe:{key}", entries, is_probe=True)
+        validate_cross_backend_bench(bench_groups)
+        validate_cross_backend_probe(probe_groups)
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
