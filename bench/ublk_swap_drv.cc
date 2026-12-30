@@ -112,6 +112,73 @@ inline float bf16_to_f32(uint16_t b) noexcept {
   return f;
 }
 
+// IEEE-754 binary16 (FP16) <-> FP32 conversion (used by llama.cpp KV-Cache)
+inline float f16_to_f32(uint16_t h) noexcept {
+  const uint32_t sign = static_cast<uint32_t>(h & 0x8000U) << 16;
+  const uint32_t exp = (h >> 10) & 0x1FU;
+  const uint32_t mant = h & 0x03FFU;
+  uint32_t u = 0;
+  if (exp == 0) {
+    if (mant == 0) {
+      u = sign;
+    } else {
+      float f = static_cast<float>(mant) * (1.0f / 16777216.0f);  // mant * 2^-24
+      return sign ? -f : f;
+    }
+  } else if (exp == 31) {
+    u = sign | 0x7F800000U | (mant << 13);
+  } else {
+    u = sign | ((exp + 112U) << 23) | (mant << 13);
+  }
+  float f = 0.0f;
+  std::memcpy(&f, &u, sizeof(f));
+  return f;
+}
+
+inline uint16_t f32_to_f16(float f) noexcept {
+  uint32_t u = 0;
+  std::memcpy(&u, &f, sizeof(u));
+  const uint16_t sign = static_cast<uint16_t>((u >> 16) & 0x8000U);
+  const int32_t exp = static_cast<int32_t>((u >> 23) & 0xFFU) - 127 + 15;
+  const uint32_t mant = u & 0x007FFFFFU;
+  if (exp <= 0) {
+    if (exp < -10) return sign;
+    const uint32_t m = (mant | 0x00800000U) >> (1 - exp);
+    return static_cast<uint16_t>(sign | ((m + 0x00001000U) >> 13));
+  }
+  if (exp >= 31) return static_cast<uint16_t>(sign | 0x7BFFU);  // clamp to max finite FP16
+  return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) |
+                               ((mant + 0x00001000U) >> 13));
+}
+
+// Strict statistical classifier for real IEEE-754 FP16 KV-Cache pages (e.g. llama.cpp):
+// Rejects 100% of Q4_K_M/Q8_0 weights (random nibbles produce NaN/Inf exp=31), pointers, stack, ASCII.
+inline bool looks_like_fp16_tensor_page(const uint8_t* p) noexcept {
+  const auto* u = reinterpret_cast<const uint16_t*>(p);
+  int valid = 0;
+  int nonzero = 0;
+  int pos = 0;
+  int neg = 0;
+  for (std::size_t i = 0; i < kPageSize / 2; i += 8) {
+    uint16_t v = u[i];
+    uint16_t abs_v = v & 0x7FFFU;
+    if (abs_v == 0) {
+      ++valid;
+    } else {
+      uint16_t exp = (abs_v >> 10) & 0x1FU;
+      if (exp == 31) return false;  // NaN / Inf never appears in valid KV-Cache
+      ++nonzero;
+      if (v & 0x8000U) {
+        ++neg;
+      } else {
+        ++pos;
+      }
+      if (exp <= 24) ++valid;  // |x| <= 1024.0
+    }
+  }
+  return (nonzero >= 200) && (valid >= 254) && (pos >= 48) && (neg >= 48);
+}
+
 // Strict statistical classifier: distinguishes dense Gaussian BF16 tensor pages from
 // stack/heap/pointer/ASCII/integer pages (eliminates false positives on stack canaries).
 // Valid NN BF16 activations/weights are dense (>=78% non-zero), sign-balanced (>=25% + and -),
@@ -236,12 +303,106 @@ inline void kv_q4_decode(const uint8_t* __restrict src, uint8_t* __restrict dst)
   }
 }
 
+// Per-32-element symmetric Q8_0 for IEEE-754 FP16 KV-Cache (4096 B -> 2176 B = 1.88x)
+inline void kv_f16_q8_encode(const uint8_t* __restrict src, uint8_t* __restrict dst) noexcept {
+  const auto* in = reinterpret_cast<const uint16_t*>(src);
+  uint8_t* out = dst;
+  for (std::size_t g = 0; g < 64; ++g) {
+    const uint16_t* grp = in + g * 32;
+    float vals[32];
+    float amax = 0.0f;
+    for (int i = 0; i < 32; ++i) {
+      float f = f16_to_f32(grp[i]);
+      vals[i] = f;
+      float af = std::fabs(f);
+      if (af > amax) amax = af;
+    }
+    const float scale = (amax > 0.0f) ? (amax / 127.0f) : 0.0f;
+    const float inv_scale = (scale > 0.0f) ? (127.0f / amax) : 0.0f;
+    const uint16_t scale_f16 = f32_to_f16(scale);
+    std::memcpy(out, &scale_f16, 2);
+    out += 2;
+    auto* q = reinterpret_cast<int8_t*>(out);
+    for (int i = 0; i < 32; ++i) {
+      int v = static_cast<int>(std::lrintf(vals[i] * inv_scale));
+      q[i] = static_cast<int8_t>(std::max(-127, std::min(127, v)));
+    }
+    out += 32;
+  }
+}
+
+inline void kv_f16_q8_decode(const uint8_t* __restrict src, uint8_t* __restrict dst) noexcept {
+  const uint8_t* in = src;
+  auto* out = reinterpret_cast<uint16_t*>(dst);
+  for (std::size_t g = 0; g < 64; ++g) {
+    uint16_t scale_f16 = 0;
+    std::memcpy(&scale_f16, in, 2);
+    in += 2;
+    const float scale = f16_to_f32(scale_f16);
+    const auto* q = reinterpret_cast<const int8_t*>(in);
+    for (int i = 0; i < 32; ++i) {
+      out[g * 32 + i] = f32_to_f16(static_cast<float>(q[i]) * scale);
+    }
+    in += 32;
+  }
+}
+
+// Per-32-element symmetric Q4_0 for IEEE-754 FP16 KV-Cache (4096 B -> 1152 B = 3.56x)
+inline void kv_f16_q4_encode(const uint8_t* __restrict src, uint8_t* __restrict dst) noexcept {
+  const auto* in = reinterpret_cast<const uint16_t*>(src);
+  uint8_t* out = dst;
+  for (std::size_t g = 0; g < 64; ++g) {
+    const uint16_t* grp = in + g * 32;
+    float vals[32];
+    float amax = 0.0f;
+    for (int i = 0; i < 32; ++i) {
+      float f = f16_to_f32(grp[i]);
+      vals[i] = f;
+      float af = std::fabs(f);
+      if (af > amax) amax = af;
+    }
+    const float scale = (amax > 0.0f) ? (amax / 7.0f) : 0.0f;
+    const float inv_scale = (scale > 0.0f) ? (7.0f / amax) : 0.0f;
+    const uint16_t scale_f16 = f32_to_f16(scale);
+    std::memcpy(out, &scale_f16, 2);
+    out += 2;
+    for (int i = 0; i < 16; ++i) {
+      int v0 = static_cast<int>(std::lrintf(vals[2 * i] * inv_scale));
+      int v1 = static_cast<int>(std::lrintf(vals[2 * i + 1] * inv_scale));
+      uint8_t q0 = static_cast<uint8_t>(std::max(-7, std::min(7, v0)) + 8);
+      uint8_t q1 = static_cast<uint8_t>(std::max(-7, std::min(7, v1)) + 8);
+      out[i] = static_cast<uint8_t>((q0 & 0x0FU) | ((q1 & 0x0FU) << 4));
+    }
+    out += 16;
+  }
+}
+
+inline void kv_f16_q4_decode(const uint8_t* __restrict src, uint8_t* __restrict dst) noexcept {
+  const uint8_t* in = src;
+  auto* out = reinterpret_cast<uint16_t*>(dst);
+  for (std::size_t g = 0; g < 64; ++g) {
+    uint16_t scale_f16 = 0;
+    std::memcpy(&scale_f16, in, 2);
+    in += 2;
+    const float scale = f16_to_f32(scale_f16);
+    for (int i = 0; i < 16; ++i) {
+      uint8_t byte = in[i];
+      int v0 = static_cast<int>(byte & 0x0FU) - 8;
+      int v1 = static_cast<int>((byte >> 4) & 0x0FU) - 8;
+      out[g * 32 + 2 * i] = f32_to_f16(static_cast<float>(v0) * scale);
+      out[g * 32 + 2 * i + 1] = f32_to_f16(static_cast<float>(v1) * scale);
+    }
+    in += 16;
+  }
+}
+
 struct DrvArgs {
   std::string mode = "ram_lz4";  // ram_raw | ram_lz4 | ram_zstd | bf16_lz4 | bf16_zstd
   std::size_t size_mb = 1024;
   uint16_t queues = 4;
   uint32_t spin_us = 0;
   int dev_id = 0;
+  bool trust_fp16 = false;
   std::string ready_file;
   std::string stats_file;
 };
@@ -259,6 +420,7 @@ DrvArgs parse_args(int argc, char** argv) {
     else if (k == "--queues") a.queues = static_cast<uint16_t>(std::stoul(val("--queues")));
     else if (k == "--spin-us") a.spin_us = static_cast<uint32_t>(std::stoul(val("--spin-us")));
     else if (k == "--dev-id") a.dev_id = std::stoi(val("--dev-id"));
+    else if (k == "--trust-fp16") a.trust_fp16 = true;
     else if (k == "--ready-file") a.ready_file = val("--ready-file");
     else if (k == "--stats-file") a.stats_file = val("--stats-file");
     else throw std::invalid_argument("Unknown flag: " + k);
@@ -318,6 +480,8 @@ class ShardedPageStore {
     kQuantQ8 = 4,
     kQuantQ4 = 5,
     kQuantQ4Lz4 = 6,
+    kQuantF16Q8 = 7,
+    kQuantF16Q4 = 8,
   };
 
   struct Slot {
@@ -325,15 +489,18 @@ class ShardedPageStore {
     std::vector<char> data;
   };
 
-  ShardedPageStore(const std::string& mode, std::size_t size_mb)
+  ShardedPageStore(const std::string& mode, std::size_t size_mb, bool trust_fp16 = false)
       : mode_(mode),
         num_pages_((size_mb * 1024ULL * 1024ULL) / kPageSize),
         is_raw_(mode == "ram_raw"),
-        is_zstd_(mode == "ram_zstd" || mode == "bf16_zstd"),
-        is_bf16_(mode == "bf16_lz4" || mode == "bf16_zstd"),
+        is_zstd_(mode == "ram_zstd" || mode == "bf16_zstd" || mode == "fp16_zstd"),
+        is_bf16_(mode == "bf16_lz4" || mode == "bf16_zstd" || mode == "fp16_zstd"),
         is_kv_q8_(mode == "kv_q8"),
         is_kv_q4_(mode == "kv_q4"),
-        is_kv_q4_lz4_(mode == "kv_q4_lz4") {
+        is_kv_q4_lz4_(mode == "kv_q4_lz4"),
+        is_kv_f16_q8_(mode == "kv_f16_q8"),
+        is_kv_f16_q4_(mode == "kv_f16_q4"),
+        trust_fp16_(trust_fp16) {
     if (is_raw_) {
       raw_region_ = std::make_unique<MmapRegion>(num_pages_ * kPageSize);
     } else {
@@ -369,6 +536,19 @@ class ShardedPageStore {
       if (is_zero_page(in)) {
         flag = kZero;
         out_sz = 0;
+      } else if ((is_kv_f16_q8_ || is_kv_f16_q4_) &&
+                 (trust_fp16_ || (p > 0 && looks_like_fp16_tensor_page(in)))) {
+        if (is_kv_f16_q8_) {
+          kv_f16_q8_encode(in, sc.shuffle_buf.data());
+          flag = kQuantF16Q8;
+          out_sz = kQ8PageBytes;
+        } else {
+          kv_f16_q4_encode(in, sc.shuffle_buf.data());
+          flag = kQuantF16Q4;
+          out_sz = kQ4PageBytes;
+        }
+        out_ptr = reinterpret_cast<const char*>(sc.shuffle_buf.data());
+        quantized_pages_.fetch_add(1, std::memory_order_relaxed);
       } else if ((is_kv_q8_ || is_kv_q4_ || is_kv_q4_lz4_) && p > 0 &&
                  looks_like_bf16_tensor_page(in)) {
         // Semantic KV-Cache quantization (page 0 swap header & non-BF16 pages stay lossless!)
@@ -435,6 +615,8 @@ class ShardedPageStore {
       std::lock_guard<std::mutex> lk(shards_[p & (kNumShards - 1)]);
       Slot& slot = pages_[p];
       const bool was_present = (slot.flag != kEmpty);
+      const bool was_nonzero = (slot.flag != kEmpty && slot.flag != kZero);
+      const bool is_nonzero = (flag != kEmpty && flag != kZero);
       const std::size_t old_sz = slot.data.size();
       slot.flag = flag;
       if (out_sz > 0) {
@@ -444,6 +626,11 @@ class ShardedPageStore {
         slot.data.clear();
       }
       if (!was_present) stored_pages_.fetch_add(1, std::memory_order_relaxed);
+      if (!was_nonzero && is_nonzero) {
+        nonzero_pages_.fetch_add(1, std::memory_order_relaxed);
+      } else if (was_nonzero && !is_nonzero) {
+        nonzero_pages_.fetch_sub(1, std::memory_order_relaxed);
+      }
       if (out_sz >= old_sz) {
         pool_bytes_.fetch_add(out_sz - old_sz, std::memory_order_relaxed);
       } else {
@@ -478,7 +665,7 @@ class ShardedPageStore {
         if (flag == kRaw) {
           std::memcpy(out, slot.data.data(), kPageSize);
         } else if (flag == kCompressed || flag == kQuantQ8 || flag == kQuantQ4 ||
-                   flag == kQuantQ4Lz4) {
+                   flag == kQuantQ4Lz4 || flag == kQuantF16Q8 || flag == kQuantF16Q4) {
           csz = slot.data.size();
           std::memcpy(sc.comp_buf.data(), slot.data.data(), csz);
         }
@@ -486,6 +673,10 @@ class ShardedPageStore {
 
       if (flag == kEmpty || flag == kZero) {
         std::memset(out, 0, kPageSize);
+      } else if (flag == kQuantF16Q8) {
+        kv_f16_q8_decode(reinterpret_cast<const uint8_t*>(sc.comp_buf.data()), out);
+      } else if (flag == kQuantF16Q4) {
+        kv_f16_q4_decode(reinterpret_cast<const uint8_t*>(sc.comp_buf.data()), out);
       } else if (flag == kQuantQ8) {
         kv_q8_decode(reinterpret_cast<const uint8_t*>(sc.comp_buf.data()), out);
       } else if (flag == kQuantQ4) {
@@ -526,6 +717,7 @@ class ShardedPageStore {
       std::lock_guard<std::mutex> lk(shards_[p & (kNumShards - 1)]);
       Slot& slot = pages_[p];
       if (slot.flag == kEmpty) continue;
+      if (slot.flag != kZero) nonzero_pages_.fetch_sub(1, std::memory_order_relaxed);
       pool_bytes_.fetch_sub(slot.data.size(), std::memory_order_relaxed);
       slot.data.clear();
       slot.flag = kEmpty;
@@ -538,6 +730,7 @@ class ShardedPageStore {
   uint64_t read_pages_cnt() const noexcept { return read_pages_.load(std::memory_order_relaxed); }
   uint64_t write_pages_cnt() const noexcept { return write_pages_.load(std::memory_order_relaxed); }
   uint64_t stored_pages() const noexcept { return stored_pages_.load(std::memory_order_relaxed); }
+  uint64_t nonzero_pages() const noexcept { return nonzero_pages_.load(std::memory_order_relaxed); }
   uint64_t quantized_pages() const noexcept { return quantized_pages_.load(std::memory_order_relaxed); }
   uint64_t pool_bytes() const noexcept { return pool_bytes_.load(std::memory_order_relaxed); }
 
@@ -550,6 +743,9 @@ class ShardedPageStore {
   bool is_kv_q8_ = false;
   bool is_kv_q4_ = false;
   bool is_kv_q4_lz4_ = false;
+  bool is_kv_f16_q8_ = false;
+  bool is_kv_f16_q4_ = false;
+  bool trust_fp16_ = false;
   std::unique_ptr<MmapRegion> raw_region_;
   std::vector<Slot> pages_;
   std::array<std::mutex, kNumShards> shards_;
@@ -559,6 +755,7 @@ class ShardedPageStore {
   std::atomic<uint64_t> read_pages_{0};
   std::atomic<uint64_t> write_pages_{0};
   std::atomic<uint64_t> stored_pages_{0};
+  std::atomic<uint64_t> nonzero_pages_{0};
   std::atomic<uint64_t> quantized_pages_{0};
   std::atomic<uint64_t> pool_bytes_{0};
 };
@@ -571,7 +768,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, handle_signal);
     std::signal(SIGTERM, handle_signal);
 
-    ShardedPageStore store(args.mode, args.size_mb);
+    ShardedPageStore store(args.mode, args.size_mb, args.trust_fp16);
 
     int ctrl_fd = ::open("/dev/ublk-control", O_RDWR);
     if (ctrl_fd < 0) {
@@ -815,20 +1012,26 @@ int main(int argc, char** argv) {
         store.pool_bytes() > 0
             ? (static_cast<double>(store.stored_pages() * kPageSize) / static_cast<double>(store.pool_bytes()))
             : 0.0;
+    const double nz_ratio =
+        store.pool_bytes() > 0
+            ? (static_cast<double>(store.nonzero_pages() * kPageSize) / static_cast<double>(store.pool_bytes()))
+            : 0.0;
 
-    char buf[512];
+    char buf[640];
     std::snprintf(buf, sizeof(buf),
                   "{\"mode\":\"%s\",\"queues\":%u,\"spin_us\":%u,\"reads\":%llu,\"writes\":%llu,"
                   "\"read_pages\":%llu,\"write_pages\":%llu,\"stored_pages\":%llu,"
-                  "\"quantized_pages\":%llu,\"pool_mb\":%.2f,\"pool_ratio\":%.3f}\n",
+                  "\"nonzero_pages\":%llu,\"quantized_pages\":%llu,\"pool_mb\":%.2f,"
+                  "\"pool_ratio\":%.3f,\"nonzero_ratio\":%.3f}\n",
                   args.mode.c_str(), nr_queues, args.spin_us,
                   static_cast<unsigned long long>(store.reads()),
                   static_cast<unsigned long long>(store.writes()),
                   static_cast<unsigned long long>(store.read_pages_cnt()),
                   static_cast<unsigned long long>(store.write_pages_cnt()),
                   static_cast<unsigned long long>(store.stored_pages()),
+                  static_cast<unsigned long long>(store.nonzero_pages()),
                   static_cast<unsigned long long>(store.quantized_pages()),
-                  static_cast<double>(store.pool_bytes()) / (1024.0 * 1024.0), ratio);
+                  static_cast<double>(store.pool_bytes()) / (1024.0 * 1024.0), ratio, nz_ratio);
     if (!args.stats_file.empty()) {
       FILE* sf = std::fopen(args.stats_file.c_str(), "w");
       if (sf) {
