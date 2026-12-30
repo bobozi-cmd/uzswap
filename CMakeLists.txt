@@ -82,6 +82,14 @@ target_link_libraries(uzswap_llm_bench PRIVATE
   ${ZSTD_LIBRARIES}
 )
 
+# Direction C (N-30) LD_PRELOAD KV-Cache block-tiering hook for llama.cpp
+add_library(uzswap_kv_tier SHARED
+  bench/uzswap_kv_tier.cc
+)
+target_link_libraries(uzswap_kv_tier PRIVATE
+  dl
+)
+
 # Unit tests
 enable_testing()
 find_package(GTest REQUIRED)
