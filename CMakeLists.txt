@@ -14,6 +14,10 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LZ4 REQUIRED liblz4)
+pkg_check_modules(ZSTD REQUIRED libzstd)
+pkg_check_modules(URING REQUIRED liburing)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LZ4 REQUIRED liblz4)
 
 # Header-only core interface library (expanded as backends are added)
 add_library(uzswap_core INTERFACE)
@@ -42,6 +46,24 @@ target_include_directories(uzswap_fault_probe PRIVATE
 )
 target_link_libraries(uzswap_fault_probe PRIVATE
   uzswap_core
+)
+
+# Direction C (ublk) userspace compressed swap block device
+add_executable(uzswap_ublk_drv
+  bench/ublk_swap_drv.cc
+)
+target_include_directories(uzswap_ublk_drv PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+  ${ZSTD_INCLUDE_DIRS}
+  ${URING_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_ublk_drv PRIVATE
+  uzswap_core
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+  ${ZSTD_LIBRARIES}
+  ${URING_LIBRARIES}
 )
 
 # Unit tests
