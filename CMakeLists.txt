@@ -14,6 +14,8 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LZ4 REQUIRED liblz4)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LZ4 REQUIRED liblz4)
 
 # Header-only core interface library (expanded as backends are added)
 add_library(uzswap_core INTERFACE)
@@ -44,6 +46,20 @@ target_link_libraries(uzswap_fault_probe PRIVATE
   uzswap_core
 )
 
+# Direction B (mprotect + SIGSEGV) overhead & scaling probe (Exp B1-B4)
+add_executable(uzswap_mprotect_probe
+  bench/mprotect_probe.cc
+)
+target_include_directories(uzswap_mprotect_probe PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_mprotect_probe PRIVATE
+  uzswap_core
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+)
+
 # Unit tests
 enable_testing()
 find_package(GTest REQUIRED)
@@ -69,4 +85,8 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(
   NAME SummarizeValidationTest
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_summarize.py
+)
+add_test(
+  NAME MprotectSmokeTest
+  COMMAND uzswap_mprotect_probe --exp b1 --mode lz4 --samples 256
 )
