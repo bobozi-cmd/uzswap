@@ -14,6 +14,8 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LZ4 REQUIRED liblz4)
+pkg_check_modules(ZSTD REQUIRED libzstd)
+pkg_check_modules(SQLITE3 REQUIRED sqlite3)
 
 # Header-only core interface library (expanded as backends are added)
 add_library(uzswap_core INTERFACE)
@@ -70,6 +72,24 @@ target_link_libraries(uzswap_a6_bench PRIVATE
   uzswap_core
   Threads::Threads
   ${LZ4_LIBRARIES}
+)
+
+# Direction A N-22: SQLite 16KB/32KB Page Cache extreme uffd benchmark
+add_executable(uzswap_sqlite_limit
+  bench/sqlite_limit_bench.cc
+)
+target_include_directories(uzswap_sqlite_limit PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+  ${ZSTD_INCLUDE_DIRS}
+  ${SQLITE3_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_sqlite_limit PRIVATE
+  uzswap_core
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+  ${ZSTD_LIBRARIES}
+  ${SQLITE3_LIBRARIES}
 )
 
 # Unit tests
