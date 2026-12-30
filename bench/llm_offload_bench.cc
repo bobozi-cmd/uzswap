@@ -21,6 +21,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <thread>
 #include <time.h>
@@ -62,7 +63,8 @@ struct LlmArgs {
   std::string workload = "kv_attn";  // kv_attn | moe_gemv
   std::size_t total_mb = 512;
   std::size_t threads = 4;
-  std::size_t steps = 24;            // number of inference token steps
+  std::size_t steps = 24;
+  bool allow_lossy = false;          // when true, evaluate Attention cosine sim & rel RMSE instead of bit-exact CRC
   uint64_t seed = 43;
 };
 
@@ -78,6 +80,7 @@ LlmArgs parse_args(int argc, char** argv) {
     else if (k == "--total-mb") a.total_mb = std::stoull(val("--total-mb"));
     else if (k == "--threads") a.threads = std::stoull(val("--threads"));
     else if (k == "--steps") a.steps = std::stoull(val("--steps"));
+    else if (k == "--allow-lossy") a.allow_lossy = (std::stoull(val("--allow-lossy")) != 0);
     else if (k == "--seed") a.seed = std::stoull(val("--seed"));
     else throw std::invalid_argument("Unknown flag: " + k);
   }
@@ -135,12 +138,24 @@ int main(int argc, char** argv) {
     const LlmArgs args = parse_args(argc, argv);
     const std::size_t total_bytes = args.total_mb * 1024ULL * 1024ULL;
     const std::size_t num_pages = total_bytes / kPageSize;
+    const std::size_t expert_pages = (16ULL * 1024ULL * 1024ULL) / kPageSize;
+    const std::size_t num_experts = std::max<std::size_t>(1, num_pages / expert_pages);
 
     MmapRegion tensors(total_bytes);
     std::vector<uint32_t> expected_crc(num_pages, 0);
+    // Reference attention dot-product per page (computed before any swap!)
+    std::vector<float> qvec(kPageSize / 2, 0.0f);
+    {
+      std::mt19937_64 qrng(args.seed ^ 0x12345678ULL);
+      std::normal_distribution<float> qdist(0.0f, 0.1f);
+      for (std::size_t i = 0; i < qvec.size(); ++i) qvec[i] = qdist(qrng);
+    }
+    std::vector<float> ref_dots(num_pages, 0.0f);
+    // Pin tiny reference metadata (8 KiB + 512 KiB) so it is never swapped/quantized
+    (void)mlock(qvec.data(), qvec.size() * sizeof(float));
+    (void)mlock(ref_dots.data(), ref_dots.size() * sizeof(float));
 
     // Parallel-initialize authentic Gaussian BF16 LLM tensors (weights / KV-Cache)
-    // Standard deviation sigma = 0.02 (typical Transformer weight/KV scale -> clustered exponents!)
     {
       std::vector<std::thread> init_th;
       const std::size_t init_t = std::max<std::size_t>(1, args.threads);
@@ -153,10 +168,14 @@ int main(int argc, char** argv) {
           std::normal_distribution<float> dist(0.0f, 0.02f);
           for (std::size_t p = p0; p < p1; ++p) {
             auto* dst = reinterpret_cast<uint16_t*>(tensors.page_ptr(p));
+            float dot = 0.0f;
             for (std::size_t i = 0; i < kPageSize / 2; ++i) {
-              dst[i] = float_to_bf16(dist(rng));
+              uint16_t v = float_to_bf16(dist(rng));
+              dst[i] = v;
+              dot += bf16_to_float(v) * qvec[i];
             }
             expected_crc[p] = page_bf16_checksum(dst);
+            ref_dots[p] = dot;
           }
         });
       }
@@ -166,17 +185,11 @@ int main(int argc, char** argv) {
     double raw_lz4 = 1.0, shuf_lz4 = 1.0, shuf_zstd = 1.0;
     measure_ratios(tensors, raw_lz4, shuf_lz4, shuf_zstd);
 
-    // Query vector (2048 FP32 elements = 1 page width)
-    std::vector<float> qvec(kPageSize / 2, 0.01f);
-
-    // Define expert/block plan
-    constexpr std::size_t kExpertMb = 16;
-    const std::size_t expert_pages = (kExpertMb * 1024ULL * 1024ULL) / kPageSize;
-    const std::size_t num_experts = std::max<std::size_t>(1, num_pages / expert_pages);
-
     std::atomic<uint64_t> checksum_errors{0};
     std::atomic<uint64_t> total_pages_processed{0};
     double sink_sum = 0.0;
+    double acc_ab = 0.0, acc_aa = 0.0, acc_bb = 0.0, acc_sq_err = 0.0, acc_abs_err = 0.0;
+    uint64_t acc_dot_cnt = 0;
 
     LatencyHistogram step_hist;
     rusage ru_b{}, ru_a{};
@@ -203,14 +216,18 @@ int main(int argc, char** argv) {
         }
       }
 
-      // Execute parallel BF16 attention/GEMV + bit-exact CRC across `args.threads`
+      // Execute parallel BF16 attention/GEMV + bit-exact CRC or Attention accuracy across `args.threads`
+      struct ThreadAcc {
+        double sum = 0.0, ab = 0.0, aa = 0.0, bb = 0.0, sq_err = 0.0, abs_err = 0.0;
+        uint64_t cnt = 0;
+      };
       std::vector<std::thread> workers;
-      std::vector<double> partial_sums(args.threads, 0.0);
+      std::vector<ThreadAcc> partial(args.threads);
       workers.reserve(args.threads);
 
       for (std::size_t t = 0; t < args.threads; ++t) {
         workers.emplace_back([&, t] {
-          double local_sum = 0.0;
+          ThreadAcc loc;
           uint64_t local_err = 0;
           uint64_t local_pages = 0;
           for (const auto& [r0, r1] : ranges) {
@@ -220,26 +237,42 @@ int main(int argc, char** argv) {
             const std::size_t p1 = std::min(r1, p0 + per_t);
             for (std::size_t p = p0; p < p1; ++p) {
               const auto* ptr = reinterpret_cast<const uint16_t*>(tensors.page_ptr(p));
-              // Real BF16 dot-product + bit-exact CRC check
               uint32_t crc = 0;
               float dot = 0.0f;
               for (std::size_t i = 0; i < kPageSize / 2; ++i) {
                 uint16_t v = ptr[i];
-                crc ^= static_cast<uint32_t>(v) + (crc << 5) + (crc >> 2);
+                if (!args.allow_lossy) crc ^= static_cast<uint32_t>(v) + (crc << 5) + (crc >> 2);
                 dot += bf16_to_float(v) * qvec[i];
               }
-              if (crc != expected_crc[p]) ++local_err;
-              local_sum += static_cast<double>(dot);
+              if (!args.allow_lossy && crc != expected_crc[p]) ++local_err;
+              const double r = static_cast<double>(ref_dots[p]);
+              const double d = static_cast<double>(dot);
+              const double diff = d - r;
+              loc.sum += d;
+              loc.ab += d * r;
+              loc.aa += d * d;
+              loc.bb += r * r;
+              loc.sq_err += diff * diff;
+              loc.abs_err += std::fabs(diff);
+              ++loc.cnt;
               ++local_pages;
             }
           }
-          partial_sums[t] = local_sum;
+          partial[t] = loc;
           checksum_errors.fetch_add(local_err, std::memory_order_relaxed);
           total_pages_processed.fetch_add(local_pages, std::memory_order_relaxed);
         });
       }
       for (auto& w : workers) w.join();
-      for (double v : partial_sums) sink_sum += v;
+      for (const auto& a : partial) {
+        sink_sum += a.sum;
+        acc_ab += a.ab;
+        acc_aa += a.aa;
+        acc_bb += a.bb;
+        acc_sq_err += a.sq_err;
+        acc_abs_err += a.abs_err;
+        acc_dot_cnt += a.cnt;
+      }
 
       step_hist.record_ns(now_ns() - st0);
     }
@@ -255,8 +288,12 @@ int main(int argc, char** argv) {
             ? ((static_cast<double>(total_pages_processed.load() * kPageSize) / (1024.0 * 1024.0 * 1024.0)) /
                (elapsed_ms / 1000.0))
             : 0.0;
+    const double cosine_sim =
+        (acc_aa > 0.0 && acc_bb > 0.0) ? (acc_ab / (std::sqrt(acc_aa) * std::sqrt(acc_bb))) : 1.0;
+    const double rel_rmse = (acc_bb > 0.0) ? std::sqrt(acc_sq_err / acc_bb) : 0.0;
+    const double attn_mae = (acc_dot_cnt > 0) ? (acc_abs_err / static_cast<double>(acc_dot_cnt)) : 0.0;
 
-    std::cout << std::fixed << std::setprecision(3);
+    std::cout << std::fixed << std::setprecision(5);
     std::cout << "{\n"
               << "  \"exp\": \"llm_offload\",\n"
               << "  \"workload\": \"" << args.workload << "\",\n"
@@ -269,6 +306,9 @@ int main(int argc, char** argv) {
               << "  \"step_p50_ms\": " << (step_hist.percentile_us(0.50) / 1000.0) << ",\n"
               << "  \"step_p99_ms\": " << (step_hist.percentile_us(0.99) / 1000.0) << ",\n"
               << "  \"majflt\": " << (ru_a.ru_majflt - ru_b.ru_majflt) << ",\n"
+              << "  \"attn_cosine_sim\": " << cosine_sim << ",\n"
+              << "  \"attn_rel_rmse\": " << rel_rmse << ",\n"
+              << "  \"attn_mae\": " << attn_mae << ",\n"
               << "  \"raw_lz4_ratio\": " << raw_lz4 << ",\n"
               << "  \"bf16_shuf_lz4_ratio\": " << shuf_lz4 << ",\n"
               << "  \"bf16_shuf_zstd_ratio\": " << shuf_zstd << ",\n"
