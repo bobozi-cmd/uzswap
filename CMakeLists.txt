@@ -66,6 +66,22 @@ target_link_libraries(uzswap_ublk_drv PRIVATE
   ${URING_LIBRARIES}
 )
 
+# Direction C LLM BF16 Offloading Benchmark (KV-Cache & MoE Expert Streaming)
+add_executable(uzswap_llm_bench
+  bench/llm_offload_bench.cc
+)
+target_include_directories(uzswap_llm_bench PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/bench
+  ${LZ4_INCLUDE_DIRS}
+  ${ZSTD_INCLUDE_DIRS}
+)
+target_link_libraries(uzswap_llm_bench PRIVATE
+  uzswap_core
+  Threads::Threads
+  ${LZ4_LIBRARIES}
+  ${ZSTD_LIBRARIES}
+)
+
 # Unit tests
 enable_testing()
 find_package(GTest REQUIRED)
