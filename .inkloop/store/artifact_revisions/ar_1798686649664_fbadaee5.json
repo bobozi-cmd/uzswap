@@ -1,0 +1,12 @@
+{
+  "artifact_uid": "a_1798686649659_aa0e00fe",
+  "content_sha256": "79617b9bcbb441b49db47202c0794a1deef93899fb30e6f2d7811d1ad94eaa6b",
+  "created": "2026-12-30T14:29:38.188771+00:00",
+  "id": 5,
+  "kind": "version",
+  "location": "paper/main.pdf",
+  "node_uid": null,
+  "note": "初始登记",
+  "uid": "ar_1798686649664_fbadaee5",
+  "version": 1
+}

@@ -1,0 +1,12 @@
+{
+  "artifact_uid": "a_1798686649634_e1355c89",
+  "content_sha256": "",
+  "created": "2026-12-28T14:35:55.800440+00:00",
+  "id": 2,
+  "kind": "check",
+  "location": "docs/env-and-tools.md",
+  "node_uid": "n_1798686649601_14050e26",
+  "note": "确认已更新",
+  "uid": "ar_1798686649661_680c0281",
+  "version": null
+}

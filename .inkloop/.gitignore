@@ -1,0 +1,11 @@
+# >>> inkloop sync >>>
+# Local Inkloop database and transient files (export manually with inkloop sync export)
+task.db
+task.db-journal
+task.db-wal
+task.db-shm
+.task-rebuild-*.db*
+sync.local.json
+.sync.lock
+*.tmp
+# <<< inkloop sync <<<

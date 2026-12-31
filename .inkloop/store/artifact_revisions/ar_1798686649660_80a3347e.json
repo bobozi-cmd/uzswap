@@ -1,0 +1,12 @@
+{
+  "artifact_uid": "a_1798686649634_e1355c89",
+  "content_sha256": "5c5261b12e7c9ef2844a818cbdb15b74312e27a294632d787d992cc9d305aef3",
+  "created": "2026-12-28T14:31:32.011501+00:00",
+  "id": 1,
+  "kind": "version",
+  "location": "docs/env-and-tools.md",
+  "node_uid": "n_1798686649601_14050e26",
+  "note": "初始登记",
+  "uid": "ar_1798686649660_80a3347e",
+  "version": 1
+}

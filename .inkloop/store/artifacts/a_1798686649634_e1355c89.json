@@ -1,0 +1,13 @@
+{
+  "category": "规范",
+  "freshness": "current",
+  "id": 1,
+  "location": "docs/env-and-tools.md",
+  "node_uid": null,
+  "stale_reason": "",
+  "summary": "记录 uzswap 项目目标、历史代码基线、Inkloop 用法、ub26-y7000 宿主机环境与 pokeymans（pokey）工具配置，作为后续所有任务共享上下文。",
+  "title": "工具链与实验环境基线",
+  "uid": "a_1798686649634_e1355c89",
+  "updated_at": "2026-12-28T14:47:59.776711+00:00",
+  "updated_by_node_uid": "n_1798686649602_51706bc1"
+}
