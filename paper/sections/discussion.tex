@@ -1,0 +1,13 @@
+\section{讨论与局限性}
+\label{sec:discussion}
+
+本节客观讨论本文设计与实验评估成立的前提、计费边界以及当前原型尚未覆盖的问题。
+
+\paragraph{内存计费口径说明。}
+在本文的 \texttt{ublk} 架构中，用户态守护进程 \texttt{uzswap\_ublk\_drv} 运行在应用 cgroup 之外，其压缩内存池占用宿主机物理内存。因此，在单机总内存受限的视角下，本文方案的真实物理收益不是“凭空消除内存占用”，而是\textbf{以更小的物理内存池承载同等的逻辑 KV-Cache 容量}：在真实 \texttt{llama.cpp} 场景中，宿主机只需付出 \texttt{64.0\,MiB} 物理池（对比无损 \texttt{ublk\_ram\_lz4} 的 \texttt{119.9\,MiB} 或 \texttt{ublk\_fp16\_zstd} 的 \texttt{112.9\,MiB}）即可保留全部冷会话 FP16 KV-Cache，同时避免内核 \texttt{zswap} 因不可压缩而跌入机械盘换页。如果部署在多租户容器环境中，应将守护进程的压缩池内存按配额计入宿主机内存预算或独立系统 cgroup。
+
+\paragraph{底层磁盘介质与对比基线的适用范围。}
+本实验宿主机 \texttt{ub26-y7000} 的底层交换文件位于机械硬盘（HDD），因此内核 \texttt{zswap} 溢出磁盘时出现了 \texttt{3.19$\times$}（\texttt{llama.cpp}）至数十倍（合成 BF16）的性能退化。如果宿主机配备高性能 NVMe SSD，内核 \texttt{zswap} 溢出至 NVMe 的吞吐差距会相应缩小［待验证］；但在同等物理 RAM 预算下，\texttt{ublk\_kv\_f16\_q8} 提供的 \texttt{1.88$\times$} 纯内存容量倍增（不产生 SSD 写放大与磨损）以及免于磁盘 I/O 延迟的优势仍然成立。
+
+\paragraph{当前实现的限制与未来工作。}
+第一，\texttt{libuzswap\_kv\_tier.so} 当前通过分配尺寸阈值（\texttt{size >= 64\,MiB}）识别 \texttt{llama.cpp} 的 KV-Cache 缓冲区。如果目标进程同时通过 \texttt{posix\_memalign} 分配其他超过 64\,MiB 的非浮点大块结构（例如哈希表或大型整数索引），可能被错误重定向至量化设备；更稳健的生产做法是在推理引擎分配器中增加显式环境标签或定制内存池回调。第二，当前仅在 \texttt{Qwen2.5-0.5B-Instruct}（CPU 推理）上验证了真实模型困惑度与事实召回，尚未覆盖 7B/14B/70B 等更大参数模型以及非对称 Key/Value 混合量化（如 Key 保留 \texttt{Q8\_0}、Value 压至 \texttt{Q4\_0}）［需要实验］。第三，当前 \texttt{uzswap\_ublk\_drv} 仅使用纯内存后端，未来可在同一 \texttt{ublk} 驱动内自然扩展为“RAM 量化热层 $\rightarrow$ NVMe/RDMA 冷层”的两级分层存储，以支撑超大并发会话池。

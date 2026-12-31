@@ -1,0 +1,98 @@
+\documentclass[10pt,twocolumn,a4paper,fontset=none]{ctexart}
+
+% 字体设置：使用 Fandol 中文字体与 Times/Helvetica 风格西文字体
+\setCJKmainfont{FandolSong-Regular.otf}[
+  BoldFont=FandolSong-Bold.otf,
+  ItalicFont=FandolKai-Regular.otf
+]
+\setCJKsansfont{FandolHei-Regular.otf}[BoldFont=FandolHei-Bold.otf]
+\setCJKmonofont{FandolFang-Regular.otf}
+\setmainfont{Times New Roman}
+\setsansfont{Helvetica}
+\setmonofont{Menlo}[Scale=0.84]
+
+% OSDI 风格版面配置（双栏、紧凑页边距）
+\usepackage[a4paper,top=18mm,bottom=20mm,left=16mm,right=16mm,columnsep=6mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks,bookmarks=true]{hyperref}
+
+% 标题与章节格式（参考 USENIX / OSDI 风格）
+\ctexset{
+  section = {
+    format = \large\bfseries\sffamily,
+    beforeskip = 10pt plus 2pt minus 2pt,
+    afterskip = 4pt plus 1pt,
+    aftername = \hspace{0.5em}
+  },
+  subsection = {
+    format = \normalsize\bfseries\sffamily,
+    beforeskip = 7pt plus 2pt minus 1pt,
+    afterskip = 3pt plus 1pt,
+    aftername = \hspace{0.5em}
+  },
+  subsubsection = {
+    format = \small\bfseries\sffamily,
+    beforeskip = 5pt plus 1pt minus 1pt,
+    afterskip = 2pt,
+    aftername = \hspace{0.5em}
+  }
+}
+
+\setlength{\parskip}{2pt plus 1pt minus 1pt}
+\setlength{\parindent}{2em}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{2pt}
+
+\captionsetup{
+  font=small,
+  labelfont={bf,sf},
+  justification=raggedright,
+  singlelinecheck=false
+}
+
+\setlist[itemize]{leftmargin=1.6em,itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt,topsep=3pt,parsep=0pt}
+
+% 允许双栏中更平滑的断行，减少 Overfull hbox
+\sloppy
+
+\title{\Large\bfseries\sffamily 用户态压缩内存交换的机制边界与面向大语言模型推理的语义量化分层}
+\author{\normalsize\sffamily uzswap 项目研究报告（基于 Linux 7.0 实测与 \texttt{llama.cpp} 应用验证）}
+\date{}
+
+\begin{document}
+\maketitle
+
+\input{sections/abstract}
+\input{sections/introduction}
+\input{sections/background}
+\input{sections/motivation}
+\input{sections/overview}
+\input{sections/design}
+\input{sections/implementation}
+\input{sections/evaluation}
+\input{sections/discussion}
+\input{sections/related-work}
+\input{sections/conclusion}
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

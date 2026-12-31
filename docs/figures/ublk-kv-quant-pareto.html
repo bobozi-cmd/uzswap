@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ublk Semantic KV-Cache Quantization Pareto (N-29)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: #1e293b;
+    padding: 12px;
+  }
+  .fig {
+    width: 1080px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 18px 20px 14px 20px;
+  }
+  .title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    font-size: 12px;
+    color: #475569;
+    margin-bottom: 14px;
+  }
+  .footer {
+    margin-top: 10px;
+    font-size: 11.5px;
+    color: #475569;
+    display: flex;
+    justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+<div class="fig">
+  <div class="title">Direction C (N-29): Semantic KV-Cache Quantization in ublk Breaks the 1.26x Lossless BF16 Ceiling</div>
+  <div class="subtitle">512 MiB Gaussian BF16 LLM Tensors in 320 MiB Cgroup | 4 Threads | i5-8300H Locked 2.3 GHz | Linux 7.0 ublk (4Q, spin=0) | N=3</div>
+
+  <svg width="1038" height="368" viewBox="0 0 1038 368" xmlns="http://www.w3.org/2000/svg">
+    <!-- Panel A frame -->
+    <rect x="0" y="0" width="508" height="366" rx="8" fill="#fcfdff" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="14" y="22" font-size="13.5" font-weight="700" fill="#0f172a">A. Capacity Multiplier vs. LLM Decode Throughput</text>
+
+    <!-- Panel A plot area: x in [58, 490] (w=432), y in [42, 308] (h=266) -->
+    <!-- x: 0.85..3.85 => sx(x) = 58 + (x - 0.85)/3.0 * 432 -->
+    <!-- y: 0..16.5    => sy(y) = 308 - (y / 16.5) * 266 -->
+
+    <!-- Shaded Semantic Quantization Gain Zone (x >= 1.26 => sx=117.0) -->
+    <rect x="117" y="42" width="373" height="266" fill="#ecfdf5" opacity="0.55"/>
+
+    <!-- Horizontal Grid -->
+    <line x1="58" y1="308" x2="490" y2="308" stroke="#334155" stroke-width="1.2"/>
+    <line x1="58" y1="243.5" x2="490" y2="243.5" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="58" y1="179.0" x2="490" y2="179.0" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="58" y1="114.5" x2="490" y2="114.5" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="58" y1="50.1" x2="490" y2="50.1" stroke="#e2e8f0" stroke-width="1"/>
+
+    <!-- Y Ticks -->
+    <text x="50" y="312" text-anchor="end" font-size="11" fill="#475569">0</text>
+    <text x="50" y="247.5" text-anchor="end" font-size="11" fill="#475569">4</text>
+    <text x="50" y="183.0" text-anchor="end" font-size="11" fill="#475569">8</text>
+    <text x="50" y="118.5" text-anchor="end" font-size="11" fill="#475569">12</text>
+    <text x="50" y="54.1" text-anchor="end" font-size="11" fill="#475569">16</text>
+
+    <!-- X Grid & Ticks: 1.0->79.6, 1.5->151.6, 2.0->223.6, 2.5->295.6, 3.0->367.6, 3.5->439.6 -->
+    <line x1="79.6" y1="42" x2="79.6" y2="308" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="151.6" y1="42" x2="151.6" y2="308" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="223.6" y1="42" x2="223.6" y2="308" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="295.6" y1="42" x2="295.6" y2="308" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="367.6" y1="42" x2="367.6" y2="308" stroke="#f1f5f9" stroke-width="1"/>
+    <line x1="439.6" y1="42" x2="439.6" y2="308" stroke="#f1f5f9" stroke-width="1"/>
+
+    <text x="79.6" y="325" text-anchor="middle" font-size="11" fill="#475569">1.0x</text>
+    <text x="151.6" y="325" text-anchor="middle" font-size="11" fill="#475569">1.5x</text>
+    <text x="223.6" y="325" text-anchor="middle" font-size="11" fill="#475569">2.0x</text>
+    <text x="295.6" y="325" text-anchor="middle" font-size="11" fill="#475569">2.5x</text>
+    <text x="367.6" y="325" text-anchor="middle" font-size="11" fill="#475569">3.0x</text>
+    <text x="439.6" y="325" text-anchor="middle" font-size="11" fill="#475569">3.5x</text>
+
+    <!-- Y Axis -->
+    <line x1="58" y1="42" x2="58" y2="308" stroke="#334155" stroke-width="1.2"/>
+
+    <!-- Lossless Ceiling Line (1.26x -> x=117.0) -->
+    <line x1="117" y1="42" x2="117" y2="308" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,4"/>
+    <text x="123" y="55" font-size="11" font-weight="700" fill="#dc2626">Lossless BF16 Ceiling (1.26x)</text>
+
+    <!-- Legend -->
+    <circle cx="290" cy="60" r="5" fill="#0284c7"/>
+    <text x="299" y="64" font-size="11" font-weight="600" fill="#0f172a">moe_gemv</text>
+    <rect x="372" y="55.5" width="9" height="9" rx="2" fill="#059669"/>
+    <text x="386" y="64" font-size="11" font-weight="600" fill="#0f172a">kv_attn</text>
+
+    <!-- Progression dashed lines: bf16_zstd(1.26) -> kv_q8(1.88) -> kv_q4(3.55) -->
+    <!-- moe: (117.0, 208.5) -> (206.3, 129.2) -> (446.8, 137.1) -->
+    <path d="M117.0,208.5 L206.3,129.2 L446.8,137.1" fill="none" stroke="#0284c7" stroke-width="2.2" stroke-dasharray="4,3"/>
+    <!-- kv:  (117.0, 263.7) -> (206.3, 228.2) -> (446.8, 231.1) -->
+    <path d="M117.0,263.7 L206.3,228.2 L446.8,231.1" fill="none" stroke="#059669" stroke-width="2.2" stroke-dasharray="4,3"/>
+
+    <!-- moe_gemv points -->
+    <!-- zswap HDD: (79.6, 306.7) -->
+    <circle cx="79.6" cy="306.7" r="5.5" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+    <text x="89" y="301" font-size="10.5" font-weight="700" fill="#b91c1c">zswap+HDD (0.08-0.18)</text>
+    <!-- ram_lz4: (79.6, 76.3) -->
+    <circle cx="79.6" cy="76.3" r="5" fill="#64748b" stroke="#fff" stroke-width="1.5"/>
+    <text x="88" y="80" font-size="10.5" fill="#334155">ram_lz4 (14.4)</text>
+    <!-- bf16_zstd: (117.0, 208.5) -->
+    <circle cx="117.0" cy="208.5" r="5.5" fill="#0284c7" stroke="#fff" stroke-width="1.5"/>
+    <text x="125" y="213" font-size="10.5" fill="#0369a1">bf16_zstd (6.2)</text>
+    <!-- kv_q8: (206.3, 129.2) -->
+    <circle cx="206.3" cy="129.2" r="7" fill="#0284c7" stroke="#fff" stroke-width="1.8"/>
+    <text x="216" y="124" font-size="11" font-weight="700" fill="#0369a1">kv_q8 (1.88x, 11.1)</text>
+    <!-- kv_q4: (446.8, 137.1) -->
+    <circle cx="446.8" cy="137.1" r="7" fill="#0284c7" stroke="#fff" stroke-width="1.8"/>
+    <text x="352" y="125" font-size="11" font-weight="700" fill="#0369a1">kv_q4 (3.55x, 10.6)</text>
+
+    <!-- kv_attn points -->
+    <!-- ram_lz4: (79.6, 212.7) -->
+    <rect x="75.1" y="208.2" width="9" height="9" rx="2" fill="#64748b" stroke="#fff" stroke-width="1.4"/>
+    <text x="64" y="202" font-size="10" fill="#334155">ram_lz4</text>
+    <!-- bf16_zstd: (117.0, 263.7) -->
+    <rect x="112.5" y="259.2" width="9" height="9" rx="2" fill="#059669" stroke="#fff" stroke-width="1.4"/>
+    <text x="125" y="274" font-size="10.5" fill="#047857">bf16_zstd (2.75)</text>
+    <!-- kv_q8: (206.3, 228.2) -->
+    <rect x="200.3" y="222.2" width="12" height="12" rx="2.5" fill="#059669" stroke="#fff" stroke-width="1.6"/>
+    <text x="217" y="224" font-size="11" font-weight="700" fill="#047857">kv_q8 (1.88x, 4.95)</text>
+    <!-- kv_q4: (446.8, 231.1) -->
+    <rect x="440.8" y="225.1" width="12" height="12" rx="2.5" fill="#059669" stroke="#fff" stroke-width="1.6"/>
+    <text x="352" y="253" font-size="11" font-weight="700" fill="#047857">kv_q4 (3.55x, 4.77)</text>
+
+    <!-- Axis Titles -->
+    <text x="274" y="352" text-anchor="middle" font-size="12" font-weight="600" fill="#1e293b">Physical Swap Pool Capacity Multiplier (Higher is Better)</text>
+    <text x="18" y="175" text-anchor="middle" font-size="12" font-weight="600" fill="#1e293b" transform="rotate(-90 18 175)">Decode Throughput (Tokens/s)</text>
+
+
+    <!-- Panel B frame -->
+    <rect x="528" y="0" width="510" height="366" rx="8" fill="#fcfdff" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="542" y="22" font-size="13.5" font-weight="700" fill="#0f172a">B. Swap Pool Footprint (MiB) vs. Attention Cosine Sim</text>
+
+    <!-- Panel B plot area: x in [588, 976] (w=388), y in [46, 304] (h=258) -->
+    <!-- Left Y (Pool MiB): 0..1150 => syB(v) = 304 - (v / 1150) * 258 -->
+    <!-- Right Y (Cos Sim): 0.990..1.001 => syC(c) = 304 - ((c - 0.990) / 0.011) * 258 -->
+
+    <!-- Horizontal Grid: 0->304, 256->246.6, 512->189.1, 768->131.7, 1024->74.3 -->
+    <line x1="588" y1="304" x2="976" y2="304" stroke="#334155" stroke-width="1.2"/>
+    <line x1="588" y1="246.6" x2="976" y2="246.6" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="588" y1="189.1" x2="976" y2="189.1" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="588" y1="131.7" x2="976" y2="131.7" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="588" y1="74.3" x2="976" y2="74.3" stroke="#e2e8f0" stroke-width="1"/>
+
+    <text x="580" y="308" text-anchor="end" font-size="11" fill="#475569">0</text>
+    <text x="580" y="250.6" text-anchor="end" font-size="11" fill="#475569">256</text>
+    <text x="580" y="193.1" text-anchor="end" font-size="11" fill="#475569">512</text>
+    <text x="580" y="135.7" text-anchor="end" font-size="11" fill="#475569">768</text>
+    <text x="580" y="78.3" text-anchor="end" font-size="11" fill="#475569">1024</text>
+
+    <!-- Right Y Ticks: 0.990->304, 0.992->257.1, 0.994->210.2, 0.996->163.3, 0.998->116.4, 1.000->69.5 -->
+    <text x="983" y="308" font-size="10.5" fill="#b45309">0.990</text>
+    <text x="983" y="261.1" font-size="10.5" fill="#b45309">0.992</text>
+    <text x="983" y="214.2" font-size="10.5" fill="#b45309">0.994</text>
+    <text x="983" y="167.3" font-size="10.5" fill="#b45309">0.996</text>
+    <text x="983" y="120.4" font-size="10.5" fill="#b45309">0.998</text>
+    <text x="983" y="73.5" font-size="10.5" fill="#b45309">1.000</text>
+
+    <!-- Left & Right Axes -->
+    <line x1="588" y1="46" x2="588" y2="304" stroke="#334155" stroke-width="1.2"/>
+    <line x1="976" y1="46" x2="976" y2="304" stroke="#d97706" stroke-width="1.2"/>
+
+    <!-- Bars (5 centers: 626.8, 704.4, 782.0, 859.6, 937.2; width=48) -->
+    <!-- 1. ram_lz4: 1023M -> y=74.5, h=229.5 -->
+    <rect x="602.8" y="74.5" width="48" height="229.5" rx="4" fill="#94a3b8"/>
+    <text x="626.8" y="94" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">1023M</text>
+    <text x="626.8" y="109" text-anchor="middle" font-size="10.5" fill="#f8fafc">1.00x</text>
+    <text x="626.8" y="322" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">ram_lz4</text>
+    <text x="626.8" y="336" text-anchor="middle" font-size="9.5" fill="#64748b">RMSE 0.000</text>
+
+    <!-- 2. bf16_zstd: 811M -> y=122.1, h=181.9 -->
+    <rect x="680.4" y="122.1" width="48" height="181.9" rx="4" fill="#64748b"/>
+    <text x="704.4" y="142" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">811M</text>
+    <text x="704.4" y="157" text-anchor="middle" font-size="10.5" fill="#f8fafc">1.26x</text>
+    <text x="704.4" y="322" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">bf16_zstd</text>
+    <text x="704.4" y="336" text-anchor="middle" font-size="9.5" fill="#64748b">RMSE 0.000</text>
+
+    <!-- 3. kv_q8: 544M -> y=182.0, h=122.0 -->
+    <rect x="758.0" y="182.0" width="48" height="122.0" rx="4" fill="#0284c7"/>
+    <text x="782.0" y="202" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">544M</text>
+    <text x="782.0" y="217" text-anchor="middle" font-size="10.5" fill="#f8fafc">1.88x</text>
+    <text x="782.0" y="322" text-anchor="middle" font-size="11" font-weight="700" fill="#0369a1">kv_q8</text>
+    <text x="782.0" y="336" text-anchor="middle" font-size="9.5" fill="#0369a1">RMSE 0.007</text>
+
+    <!-- 4. kv_q4: 289M -> y=239.2, h=64.8 -->
+    <rect x="835.6" y="239.2" width="48" height="64.8" rx="4" fill="#059669"/>
+    <text x="859.6" y="259" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">289M</text>
+    <text x="859.6" y="274" text-anchor="middle" font-size="10.5" fill="#f8fafc">3.55x</text>
+    <text x="859.6" y="322" text-anchor="middle" font-size="11" font-weight="700" fill="#047857">kv_q4</text>
+    <text x="859.6" y="336" text-anchor="middle" font-size="9.5" fill="#047857">RMSE 0.092</text>
+
+    <!-- 5. kv_q4_lz4: 289M -> y=239.2, h=64.8 -->
+    <rect x="913.2" y="239.2" width="48" height="64.8" rx="4" fill="#10b981"/>
+    <text x="937.2" y="259" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">289M</text>
+    <text x="937.2" y="274" text-anchor="middle" font-size="10.5" fill="#f8fafc">3.54x</text>
+    <text x="937.2" y="322" text-anchor="middle" font-size="11" font-weight="600" fill="#1e293b">kv_q4_lz4</text>
+    <text x="937.2" y="336" text-anchor="middle" font-size="9.5" fill="#64748b">RMSE 0.092</text>
+
+    <!-- Attention Cosine Similarity Overlay (kv_attn) -->
+    <!-- 1.00000->69.5, 1.00000->69.5, 0.99998->69.9, 0.99580->168.0, 0.99580->168.0 -->
+    <path d="M626.8,69.5 L704.4,69.5 L782.0,69.9 L859.6,168.0 L937.2,168.0" fill="none" stroke="#d97706" stroke-width="2.5"/>
+    <circle cx="626.8" cy="69.5" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.6"/>
+    <text x="626.8" y="59" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">1.00000</text>
+    <circle cx="704.4" cy="69.5" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.6"/>
+    <text x="704.4" y="59" text-anchor="middle" font-size="10" font-weight="700" fill="#92400e">1.00000</text>
+    <circle cx="782.0" cy="69.9" r="5.5" fill="#f59e0b" stroke="#fff" stroke-width="1.6"/>
+    <text x="782.0" y="59" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">0.99998</text>
+    <circle cx="859.6" cy="168.0" r="5.5" fill="#f59e0b" stroke="#fff" stroke-width="1.6"/>
+    <text x="859.6" y="185" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">0.99580</text>
+    <circle cx="937.2" cy="168.0" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.6"/>
+    <text x="937.2" y="185" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">0.99580</text>
+
+    <!-- Panel B Axis Titles -->
+    <text x="545" y="175" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1e293b" transform="rotate(-90 545 175)">Physical Pool (MiB / 1024 MiB)</text>
+    <text x="1026" y="175" text-anchor="middle" font-size="11.5" font-weight="600" fill="#b45309" transform="rotate(90 1026 175)">Attention Cosine Similarity</text>
+  </svg>
+
+  <div class="footer">
+    <span>Run: ublk-kv-quant-v2 (36/36, 0 err) + zswap HDD baseline (ublk-llm-v2)</span>
+    <span>Q8_0: 1.88x @ 0.99998 cos-sim | Q4_0: 3.55x @ 0.99580 cos-sim (1.73-1.80x faster than bf16_zstd)</span>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,227 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="graphally" data-source="baseline-throughput.html" viewBox="0 0 1328 696" width="1328" height="696" role="img" aria-label="Calibrated Kernel zswap Throughput Baseline (N=5 Median). ub26-y7000 · Linux 7.0.0-48-generic · 512 MiB WS / 320 MiB cgroup v2 · high (4.74× raw LZ4) · 131K warmup + 262K timed ops · Log10 scale (ops/s)">
+<style>/* Copyright (c) 2026 Kamil Wilczyński (kwilcz). Licensed under the Apache License, Version 2.0: see LICENSE. */
+/* graphally tokens and text classes. The compiled SVG references these; standalone
+   files embed them. The light theme is a document's: white ground, near-black text, for figures
+   placed in Word, PDF or print; the dark theme is for pages that switch. The dark ground is
+   GitHub's dimmed page (#212830); its default page, #0d1117, is darker still. The dark surfaces,
+   lighter than both, read as raised, as the light ones do on white. A figure with
+   background="none" sits on any of these pages: what it paints in --bg is cut through to the page
+   (cut-through.js). A brand theme redefines the tokens and nothing else: in a figure,
+   :root { --woad: …; } (own-tokens.js). */
+:root, svg.graphally {
+  --ink: #111111; --muted: #5b6270; --line: #868e9a; --rule: #cfd3d9; --wire: #4b5563; --woad: #1f63b6; --rust: #c4391d;
+  --teal: #12807a; --green: #2f8f4e; --purple: #6b4fc4; --amber: #b7791f;
+  --wash: #f3f4f6; --card: #ffffff; --bg: #ffffff; --icon-soft: #dbe6f6; --vnet: #e8f1fc; --note: #fff8e6;
+  --lane-a: #e7effb; --lane-b: #e5f4ec; --lane-c: #efe9fa; --lane-d: #fbeee2;
+}
+:root[data-theme="dark"], svg.graphally[data-theme="dark"] {
+  --ink: #e3e8f3; --muted: #a3adc4; --line: #727f9a; --rule: #454d5f; --wire: #aab3c6; --woad: #7faff3; --rust: #ff8e71;
+  --teal: #4fc1b8; --green: #6fcf8f; --purple: #b69eff; --amber: #f0b44c;
+  --wash: #30374b; --card: #282f3f; --bg: #212830; --icon-soft: #405171; --vnet: #2c3a51; --note: #443e2b;
+  --lane-a: #30405c; --lane-b: #2f4640; --lane-c: #3b3454; --lane-d: #4d3d2f;
+}
+.g-title { font: 600 15px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-subtitle { font: 400 12.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-label { font: 500 13px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-tile { font: 500 12.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-sub, .g-gsub, .g-edge, .g-key { font: 400 11.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-group { font: 600 12px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-msg { font: 400 12.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-num { font: 700 10px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-frag { font: 700 11px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+</style>
+<defs><linearGradient id="pg-grad0" gradientUnits="userSpaceOnUse" x1="147" y1="201.9" x2="541" y2="201.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip1"><rect x="147" y="190.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad2" gradientUnits="userSpaceOnUse" x1="147" y1="233.9" x2="541" y2="233.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip3"><rect x="147" y="222.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad4" gradientUnits="userSpaceOnUse" x1="147" y1="265.9" x2="541" y2="265.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip5"><rect x="147" y="254.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad6" gradientUnits="userSpaceOnUse" x1="147" y1="297.9" x2="541" y2="297.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip7"><rect x="147" y="286.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad8" gradientUnits="userSpaceOnUse" x1="797" y1="201.9" x2="1191" y2="201.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip9"><rect x="797" y="190.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad10" gradientUnits="userSpaceOnUse" x1="797" y1="233.9" x2="1191" y2="233.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip11"><rect x="797" y="222.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad12" gradientUnits="userSpaceOnUse" x1="797" y1="265.9" x2="1191" y2="265.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip13"><rect x="797" y="254.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad14" gradientUnits="userSpaceOnUse" x1="797" y1="297.9" x2="1191" y2="297.9"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip15"><rect x="797" y="286.9" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad16" gradientUnits="userSpaceOnUse" x1="147" y1="455.3" x2="541" y2="455.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip17"><rect x="147" y="444.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad18" gradientUnits="userSpaceOnUse" x1="147" y1="487.3" x2="541" y2="487.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip19"><rect x="147" y="476.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad20" gradientUnits="userSpaceOnUse" x1="147" y1="519.3" x2="541" y2="519.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip21"><rect x="147" y="508.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad22" gradientUnits="userSpaceOnUse" x1="147" y1="551.3" x2="541" y2="551.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip23"><rect x="147" y="540.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad24" gradientUnits="userSpaceOnUse" x1="797" y1="455.3" x2="1191" y2="455.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip25"><rect x="797" y="444.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad26" gradientUnits="userSpaceOnUse" x1="797" y1="487.3" x2="1191" y2="487.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip27"><rect x="797" y="476.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad28" gradientUnits="userSpaceOnUse" x1="797" y1="519.3" x2="1191" y2="519.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip29"><rect x="797" y="508.3" width="394" height="22" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad30" gradientUnits="userSpaceOnUse" x1="797" y1="551.3" x2="1191" y2="551.3"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip31"><rect x="797" y="540.3" width="394" height="22" rx="4"></rect></clipPath></defs>
+<rect class="g-bg" width="1328" height="696" style="fill: var(--bg)"></rect>
+<g>
+<text x="24" y="39" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 600; fill: var(--ink)">Calibrated Kernel zswap Throughput Baseline (N=5 Median)</text>
+<text x="24" y="58" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 400; fill: var(--muted)">ub26-y7000 · Linux 7.0.0-48-generic · 512 MiB WS / 320 MiB cgroup v2 · high (4.74× raw LZ4) · 131K warmup + 262K timed ops · Log10 scale (ops/s)</text>
+<rect x="138.3" y="83.6" width="12" height="12" rx="3" style="fill: rgb(44, 62, 80)"></rect>
+<text x="158.3" y="93.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: rgb(30, 41, 59)">native_ram (unlimited)</text>
+<rect x="329.9" y="83.6" width="12" height="12" rx="3" style="fill: rgb(31, 111, 235)"></rect>
+<text x="349.9" y="93.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: rgb(30, 41, 59)">zswap_lz4 (320 MiB, 3.57–4.58× pool)</text>
+<rect x="623" y="83.6" width="12" height="12" rx="3" style="fill: rgb(13, 148, 136)"></rect>
+<text x="643" y="93.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: rgb(30, 41, 59)">zswap_lzo (320 MiB, 3.48–4.58× pool)</text>
+<rect x="916.7" y="83.6" width="12" height="12" rx="3" style="fill: rgb(217, 119, 6)"></rect>
+<text x="936.7" y="93.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; fill: rgb(30, 41, 59)">zswap_zstd (320 MiB, 3.63–4.67× pool)</text>
+<rect x="24.5" y="116.9" width="629" height="232.4" rx="9.5" style="fill: var(--card); stroke: rgb(203, 213, 225)" stroke-width="1"></rect>
+<line x1="45" y1="178.4" x2="633" y2="178.4" style="stroke: rgb(241, 245, 249)" stroke-width="1"></line>
+<text x="45" y="149.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 700; fill: rgb(15, 23, 42)">(a) Sequential Read (seq_read, 1T, 2 passes)</text>
+<text x="45" y="165.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(100, 116, 139)">0% write · pswpin = 0 · paired pool 4.58–4.67×</text>
+<rect x="445.2" y="135.9" width="187.3" height="19.8" rx="9.9" style="fill: rgb(255, 251, 235); stroke: rgb(253, 230, 138)" stroke-width="1"></rect>
+<text x="453.7" y="149.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(180, 83, 9)">1.5× slower than rand_uniform</text>
+<text x="64.8" y="205.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">native_ram</text>
+<rect x="147" y="190.9" width="394" height="22" rx="4" style="fill: url(#pg-grad0)"></rect>
+<g clip-path="url(#pg-clip1)">
+<rect x="147" y="190.9" width="325.8" height="22" rx="4" style="fill: rgb(44, 62, 80)"></rect>
+</g>
+<text x="551" y="205.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">6.51M</text>
+<text x="72" y="237.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lz4</text>
+<rect x="147" y="222.9" width="394" height="22" rx="4" style="fill: url(#pg-grad2)"></rect>
+<g clip-path="url(#pg-clip3)">
+<rect x="147" y="222.9" width="137.5" height="22" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="551" y="237.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">153.5K</text>
+<text x="72" y="269.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lzo</text>
+<rect x="147" y="254.9" width="394" height="22" rx="4" style="fill: url(#pg-grad4)"></rect>
+<g clip-path="url(#pg-clip5)">
+<rect x="147" y="254.9" width="135.9" height="22" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="551" y="269.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">148.9K</text>
+<text x="64.8" y="301.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_zstd</text>
+<rect x="147" y="286.9" width="394" height="22" rx="4" style="fill: url(#pg-grad6)"></rect>
+<g clip-path="url(#pg-clip7)">
+<rect x="147" y="286.9" width="74.5" height="22" rx="4" style="fill: rgb(217, 119, 6)"></rect>
+</g>
+<text x="551" y="301.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">43.9K</text>
+<text x="146.8" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁴</text>
+<text x="254.8" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁵</text>
+<text x="370.6" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁶</text>
+<text x="486.6" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁷</text>
+<rect x="674.5" y="116.9" width="629" height="232.4" rx="9.5" style="fill: var(--card); stroke: rgb(203, 213, 225)" stroke-width="1"></rect>
+<line x1="695" y1="178.4" x2="1283" y2="178.4" style="stroke: rgb(241, 245, 249)" stroke-width="1"></line>
+<text x="695" y="149.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 700; fill: rgb(15, 23, 42)">(b) Uniform Random R/W (rand_uniform, 1T)</text>
+<text x="695" y="165.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(100, 116, 139)">20% write · pswpin = 0 · paired pool 3.48–3.63×</text>
+<rect x="1150.4" y="135.9" width="132.1" height="19.8" rx="9.9" style="fill: rgb(239, 246, 255); stroke: rgb(191, 219, 254)" stroke-width="1"></rect>
+<text x="1158.9" y="149.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(31, 111, 235)">LZ4/LZO 2.5× &gt; Zstd</text>
+<text x="714.8" y="205.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">native_ram</text>
+<rect x="797" y="190.9" width="394" height="22" rx="4" style="fill: url(#pg-grad8)"></rect>
+<g clip-path="url(#pg-clip9)">
+<rect x="797" y="190.9" width="314.8" height="22" rx="4" style="fill: rgb(44, 62, 80)"></rect>
+</g>
+<text x="1201" y="205.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">5.22M</text>
+<text x="722" y="237.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lz4</text>
+<rect x="797" y="222.9" width="394" height="22" rx="4" style="fill: url(#pg-grad10)"></rect>
+<g clip-path="url(#pg-clip11)">
+<rect x="797" y="222.9" width="158.4" height="22" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="1201" y="237.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">232.8K</text>
+<text x="722" y="269.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lzo</text>
+<rect x="797" y="254.9" width="394" height="22" rx="4" style="fill: url(#pg-grad12)"></rect>
+<g clip-path="url(#pg-clip13)">
+<rect x="797" y="254.9" width="158" height="22" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="1201" y="269.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">231.3K</text>
+<text x="714.8" y="301.8" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_zstd</text>
+<rect x="797" y="286.9" width="394" height="22" rx="4" style="fill: url(#pg-grad14)"></rect>
+<g clip-path="url(#pg-clip15)">
+<rect x="797" y="286.9" width="111.9" height="22" rx="4" style="fill: rgb(217, 119, 6)"></rect>
+</g>
+<text x="1201" y="301.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">92.7K</text>
+<text x="796.8" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁴</text>
+<text x="904.8" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁵</text>
+<text x="1020.6" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁶</text>
+<text x="1136.6" y="325.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁷</text>
+<rect x="24.5" y="370.4" width="629" height="232.4" rx="9.5" style="fill: var(--card); stroke: rgb(203, 213, 225)" stroke-width="1"></rect>
+<line x1="45" y1="431.8" x2="633" y2="431.8" style="stroke: rgb(241, 245, 249)" stroke-width="1"></line>
+<text x="45" y="402.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 700; fill: rgb(15, 23, 42)">(c) Bijective Zipfian (rand_zipf, α=0.99, 1T)</text>
+<text x="45" y="419.1" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(100, 116, 139)">Independent 20% write · paired pool 4.45–4.56×</text>
+<rect x="503.3" y="389.4" width="129.2" height="19.8" rx="9.9" style="fill: rgb(239, 246, 255); stroke: rgb(191, 219, 254)" stroke-width="1"></rect>
+<text x="511.8" y="402.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(31, 111, 235)">~18% of native_ram</text>
+<text x="64.8" y="459.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">native_ram</text>
+<rect x="147" y="444.3" width="394" height="22" rx="4" style="fill: url(#pg-grad16)"></rect>
+<g clip-path="url(#pg-clip17)">
+<rect x="147" y="444.3" width="308.5" height="22" rx="4" style="fill: rgb(44, 62, 80)"></rect>
+</g>
+<text x="551" y="459.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">4.59M</text>
+<text x="72" y="491.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lz4</text>
+<rect x="147" y="476.3" width="394" height="22" rx="4" style="fill: url(#pg-grad18)"></rect>
+<g clip-path="url(#pg-clip19)">
+<rect x="147" y="476.3" width="223" height="22" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="551" y="491.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">838.8K</text>
+<text x="72" y="523.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lzo</text>
+<rect x="147" y="508.3" width="394" height="22" rx="4" style="fill: url(#pg-grad20)"></rect>
+<g clip-path="url(#pg-clip21)">
+<rect x="147" y="508.3" width="220.2" height="22" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="551" y="523.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">797.7K</text>
+<text x="64.8" y="555.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_zstd</text>
+<rect x="147" y="540.3" width="394" height="22" rx="4" style="fill: url(#pg-grad22)"></rect>
+<g clip-path="url(#pg-clip23)">
+<rect x="147" y="540.3" width="186" height="22" rx="4" style="fill: rgb(217, 119, 6)"></rect>
+</g>
+<text x="551" y="555.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">401.9K</text>
+<text x="146.8" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁴</text>
+<text x="254.8" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁵</text>
+<text x="370.6" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁶</text>
+<text x="486.6" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁷</text>
+<rect x="674.5" y="370.4" width="629" height="232.4" rx="9.5" style="fill: var(--card); stroke: rgb(203, 213, 225)" stroke-width="1"></rect>
+<line x1="695" y1="431.8" x2="1283" y2="431.8" style="stroke: rgb(241, 245, 249)" stroke-width="1"></line>
+<text x="695" y="402.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 700; fill: rgb(15, 23, 42)">(d) Multi-threaded Zipfian (mt_zipf, 8T)</text>
+<text x="695" y="419.1" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(100, 116, 139)">4C/8T i5-8300H · StartGate synced · pool 4.31–4.46×</text>
+<rect x="1135.3" y="389.4" width="147.2" height="19.8" rx="9.9" style="fill: rgb(239, 246, 255); stroke: rgb(191, 219, 254)" stroke-width="1"></rect>
+<text x="1143.8" y="402.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(31, 111, 235)">2.8–3.1× over 1T zswap</text>
+<text x="714.8" y="459.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">native_ram</text>
+<rect x="797" y="444.3" width="394" height="22" rx="4" style="fill: url(#pg-grad24)"></rect>
+<g clip-path="url(#pg-clip25)">
+<rect x="797" y="444.3" width="376.3" height="22" rx="4" style="fill: rgb(44, 62, 80)"></rect>
+</g>
+<text x="1201" y="459.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">17.71M</text>
+<text x="722" y="491.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lz4</text>
+<rect x="797" y="476.3" width="394" height="22" rx="4" style="fill: url(#pg-grad26)"></rect>
+<g clip-path="url(#pg-clip27)">
+<rect x="797" y="476.3" width="275" height="22" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="1201" y="491.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">2.37M</text>
+<text x="722" y="523.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_lzo</text>
+<rect x="797" y="508.3" width="394" height="22" rx="4" style="fill: url(#pg-grad28)"></rect>
+<g clip-path="url(#pg-clip29)">
+<rect x="797" y="508.3" width="276.6" height="22" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="1201" y="523.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">2.44M</text>
+<text x="714.8" y="555.2" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 600; fill: rgb(51, 65, 85)">zswap_zstd</text>
+<rect x="797" y="540.3" width="394" height="22" rx="4" style="fill: url(#pg-grad30)"></rect>
+<g clip-path="url(#pg-clip31)">
+<rect x="797" y="540.3" width="241.1" height="22" rx="4" style="fill: rgb(217, 119, 6)"></rect>
+</g>
+<text x="1201" y="555.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">1.20M</text>
+<text x="796.8" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁴</text>
+<text x="904.8" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁵</text>
+<text x="1020.6" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁶</text>
+<text x="1136.6" y="579.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(100, 116, 139)">10⁷</text>
+<rect x="24.5" y="617.8" width="1279" height="53.4" rx="7.5" style="fill: rgb(248, 250, 252); stroke: rgb(226, 232, 240)" stroke-width="1"></rect>
+<text x="39" y="640.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">Methodology:</text>
+<text x="125.8" y="640.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">All 4 profiles execute identical 262,144-op steady-state trajectories after a 131,072-op</text>
+<text x="39" y="656.5" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">warmup (barrier-synced, 0 checksum errors, N=5 repeats).</text>
+<text x="676" y="640.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: rgb(15, 23, 42)">Key Target:</text>
+<text x="747.7" y="640.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">Kernel</text>
+<text x="787" y="640.3" style="font-family: monospace; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">zswap_lz4</text>
+<text x="852" y="640.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">/</text>
+<text x="855.7" y="640.3" style="font-family: monospace; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">lzo</text>
+<text x="880.7" y="640.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">reaches 225K–233K ops/s on uniform random and 2.33M–2.67M ops/s</text>
+<text x="676" y="656.5" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">on 8T Zipfian;</text>
+<text x="758.2" y="656.5" style="font-family: monospace; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">seq_read</text>
+<text x="819.4" y="656.5" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 400; fill: rgb(71, 85, 105)">lags at 151K–155K ops/s.</text>
+</g>
+</svg>

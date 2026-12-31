@@ -1,0 +1,6 @@
+\section{结论}
+\label{sec:conclusion}
+
+本文围绕“用户态压缩内存交换能否超越内核 \texttt{zswap} 以及应在何种场景落地”这一核心问题，在 Linux 7.0 物理机上完成了从机制剖析到真实推理引擎应用的系统性研究。首先，通过对 \texttt{userfaultfd}、\texttt{mprotect + SIGSEGV} 与 \texttt{ublk} 三类路径的同机定频评测，本文证实单纯将通用 4\,KiB 无损压缩移至用户态无法全面超越内核内联 \texttt{zswap}，其中 \texttt{mprotect} 受限于 VMA 分裂墙与锁争用，\texttt{userfaultfd} 仅在语义对齐的大块读场景具备局部优势，而 \texttt{ublk} 虽然透明复用内核 MGLRU 且大幅降低 P99 尾延迟，但在纯无损吞吐上仅与内核大致持平。
+
+其次，本文在合成 BF16 与真实 \texttt{llama.cpp}（\texttt{Qwen2.5-0.5B-Instruct}）FP16 KV-Cache 上揭示了通用无损压缩的 \texttt{1.07--1.26$\times$} 香农熵硬上限及其引发的内核 \texttt{zswap} 磁盘换页雪崩，并实证了共享匿名 swap 上依赖启发式分类执行有损量化的崩溃风险。据此，本文设计并实现了基于专用 \texttt{ublk} 块设备与 \texttt{LD\_PRELOAD} 拦截库的零源码修改语义量化分层方案。真实多会话长上下文评估表明，\texttt{ublk\_kv\_f16\_q8} 在零误判隔离前提下实现了 \texttt{1.88$\times$} 真实非零物理内存池压缩、8/8 事实精准召回与零困惑度退化，将 12 轮推理总耗时较内核 \texttt{zswap}+HDD 缩短 \texttt{2.68$\times$}（平均 TTFT 缩短 \texttt{4.64$\times$}），同时实验明确了朴素对称 \texttt{Q4\_0} 在小参数模型上的离群值精度边界，为用户态压缩内存系统面向 LLM 推理的工程落地提供了实证参考。

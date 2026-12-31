@@ -1,0 +1,280 @@
+<!--
+Design:
+1. Point: Left (Exp A2, uffd-v5 locked 2.3 GHz): 4-stage single-page fault breakdown including sigbus_copy_lz4 (6.80 us)
+   vs cross-thread copy+busy_poll (8.30 us) and copy+blocking_poll (14.00 us) — clearly labeled as mechanism breakdown
+   (not directly divided by turbo-on 3.9 GHz kernel zswap).
+   Right (Exp A4, uffd-v5 locked 2.3 GHz): Race-free madvise(MADV_DONTNEED) per-page cost across 1T/4T sleeping/4T active/8T active,
+   proving sleeping threads match 1T (2.47 vs 2.43 us) while active threads scale to 5.41 us and 64-page batching cuts 8T by 89%.
+2. Form: Side-by-side 2-panel scientific chart (uffd-v5, governor=performance, no_turbo=1, N=5 median).
+-->
+<diagram width="1280" title="Direction A (userfaultfd): Fault Breakdown &amp; Active vs Sleeping Eviction" subtitle="ub26-y7000 · Linux 7.0.0-48-generic · uffd-v5 (governor=performance, no_turbo=1 @ 2.3 GHz, N=5 median, 0 errors)">
+<style>
+  :root {
+    --c-notify: #1f6feb;
+    --c-resolve: #0d9488;
+    --c-resume: #d97706;
+    --c-t1: #0d9488;
+    --c-sleep: #64748b;
+    --c-t4: #1f6feb;
+    --c-t8: #c0392b;
+    --grid: #e2e8f0;
+    --ink-muted: #64748b;
+  }
+
+  .two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 22px; align-items: stretch; }
+  .panel {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .p-head { border-bottom: 1px solid #f1f5f9; padding-bottom: 10px; margin-bottom: 12px; }
+  .p-title { font-size: 15px; font-weight: 700; color: #0f172a; }
+  .p-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+
+  .leg { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 14px; }
+  .leg span { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  .rows { display: flex; flex-direction: column; gap: 11px; position: relative; }
+  .row { display: grid; grid-template-columns: 156px 1fr 60px; gap: 10px; align-items: center; }
+  .lbl { font-size: 12px; font-weight: 600; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .lbl small { display: block; font-size: 10px; font-weight: 400; color: var(--ink-muted); font-family: Inter, sans-serif; }
+
+  /* Linear scale 0..16.5 us => ticks at 0/4/8/12/16 us (0/24.2/48.5/72.7/97.0%) */
+  .track {
+    position: relative;
+    height: 20px;
+    background: #f8fafc;
+    border-radius: 4px;
+    display: flex;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(24.2% - 1px), var(--grid) calc(24.2% - 1px), var(--grid) 24.2%,
+      transparent 24.2%,
+      transparent calc(48.5% - 1px), var(--grid) calc(48.5% - 1px), var(--grid) 48.5%,
+      transparent 48.5%,
+      transparent calc(72.7% - 1px), var(--grid) calc(72.7% - 1px), var(--grid) 72.7%,
+      transparent 72.7%,
+      transparent calc(97.0% - 1px), var(--grid) calc(97.0% - 1px), var(--grid) 97.0%,
+      transparent 97.0%
+    );
+  }
+  .seg { height: 100%; }
+  .val { font-size: 12px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .val.good { color: #0f766e; }
+
+  .axis { display: grid; grid-template-columns: 156px 1fr 60px; gap: 10px; margin-top: 8px; }
+  .ticks { position: relative; height: 16px; font-size: 11px; color: var(--ink-muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  /* Right panel: madvise groups (0..6.0 us/page) */
+  .m-groups { display: flex; flex-direction: column; gap: 12px; }
+  .m-grp { display: grid; grid-template-columns: 82px 1fr; gap: 10px; align-items: center; }
+  .m-lbl { font-size: 12px; font-weight: 700; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .m-lbl small { display: block; font-size: 10px; font-weight: 400; color: var(--ink-muted); font-family: Inter, sans-serif; }
+  .m-stack { display: flex; flex-direction: column; gap: 4px; }
+  .m-row { display: grid; grid-template-columns: 1fr 62px; gap: 8px; align-items: center; }
+  .m-track {
+    height: 11px;
+    background: #f8fafc;
+    border-radius: 3px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(33.3% - 1px), var(--grid) calc(33.3% - 1px), var(--grid) 33.3%,
+      transparent 33.3%,
+      transparent calc(66.7% - 1px), var(--grid) calc(66.7% - 1px), var(--grid) 66.7%,
+      transparent 66.7%
+    );
+  }
+  .m-fill { height: 100%; border-radius: 3px; }
+  .m-val { font-size: 11px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .m-axis { display: grid; grid-template-columns: 82px 1fr 62px; gap: 10px; margin-top: 8px; }
+
+  .note {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 12px;
+    color: #334155;
+    line-height: 1.45;
+  }
+  .note b { color: #0f172a; }
+</style>
+
+<div class="two-col">
+  <!-- Left Panel: Exp A2 (0..16.5 us linear scale: width% = (us / 16.5) * 100) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(a) Exp A2: Single-Page Fault Breakdown (P50 µs @ 2.3 GHz)</div>
+        <div class="p-sub">Mechanism breakdown (segments = per-stage P50; right = Total P50)</div>
+      </div>
+
+      <div class="leg">
+        <span><i class="dot" style="background: var(--c-notify)"></i>T_notify</span>
+        <span><i class="dot" style="background: var(--c-resolve)"></i>T_resolve</span>
+        <span><i class="dot" style="background: var(--c-resume)"></i>T_resume</span>
+      </div>
+
+      <div class="rows">
+        <div class="row">
+          <div class="lbl">sigbus_move<small>private heap only</small></div>
+          <div class="track">
+            <div class="seg" style="width: 17.0%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 12.1%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 9.1%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val good">6.20 µs</div>
+        </div>
+
+        <div class="row">
+          <div class="lbl">sigbus_copy<small>private heap only</small></div>
+          <div class="track">
+            <div class="seg" style="width: 17.0%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 14.5%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 9.1%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val good">6.60 µs</div>
+        </div>
+
+        <div class="row">
+          <div class="lbl">sigbus_copy_lz4<small>incl. LZ4 decomp</small></div>
+          <div class="track">
+            <div class="seg" style="width: 17.0%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 15.8%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 9.1%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val good">6.80 µs</div>
+        </div>
+
+        <div class="row">
+          <div class="lbl">copy + pinned<small>busy_poll</small></div>
+          <div class="track">
+            <div class="seg" style="width: 15.2%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 17.0%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 18.2%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val">8.30 µs</div>
+        </div>
+
+        <div class="row">
+          <div class="lbl">copy + hybrid<small>gap=0 µs</small></div>
+          <div class="track">
+            <div class="seg" style="width: 15.8%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 17.6%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 18.8%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val">8.50 µs</div>
+        </div>
+
+        <div class="row">
+          <div class="lbl">copy + poll<small>blocking_poll</small></div>
+          <div class="track">
+            <div class="seg" style="width: 38.8%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 18.8%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 21.8%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val">14.00 µs</div>
+        </div>
+
+        <div class="row">
+          <div class="lbl">move + poll<small>blocking_poll</small></div>
+          <div class="track">
+            <div class="seg" style="width: 41.8%; background: var(--c-notify)"></div>
+            <div class="seg" style="width: 24.2%; background: var(--c-resolve)"></div>
+            <div class="seg" style="width: 30.3%; background: var(--c-resume)"></div>
+          </div>
+          <div class="val">16.00 µs</div>
+        </div>
+      </div>
+
+      <div class="axis">
+        <div></div>
+        <div class="ticks"><span style="left:1%">0</span><span style="left:24.2%">4 µs</span><span style="left:48.5%">8 µs</span><span style="left:72.7%">12 µs</span><span style="left:97.0%">16 µs</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>Gap Sweep Finding:</b> <code>hybrid_spin</code> only helps when inter-fault gap &lt; 100 µs (burning 6.2× CPU at 50 µs); at gap ≥ 200 µs it falls back to <code>poll</code> (15 µs) while wasting <b>10.5×</b> handler CPU.
+    </div>
+  </div>
+
+  <!-- Right Panel: Exp A4 madvise (0..6.0 us/page => width% = (val / 6.0) * 100) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(b) Exp A4: <code>madvise(MADV_DONTNEED)</code> Eviction Cost</div>
+        <div class="p-sub">Per-page cost (µs/page @ 2.3 GHz) · physical-core pinned, race-free slices</div>
+      </div>
+
+      <div class="leg">
+        <span><i class="dot" style="background: var(--c-t1)"></i>1T active</span>
+        <span><i class="dot" style="background: var(--c-sleep)"></i>4T sleeping</span>
+        <span><i class="dot" style="background: var(--c-t4)"></i>4T active</span>
+        <span><i class="dot" style="background: var(--c-t8)"></i>8T active</span>
+      </div>
+
+      <div class="m-groups">
+        <div class="m-grp">
+          <div class="m-lbl">1 page<small>4 KB</small></div>
+          <div class="m-stack">
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 40.5%; background: var(--c-t1)"></div></div><div class="m-val">2.43 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 41.1%; background: var(--c-sleep)"></div></div><div class="m-val">2.47 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 62.4%; background: var(--c-t4)"></div></div><div class="m-val">3.74 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 90.2%; background: var(--c-t8)"></div></div><div class="m-val" style="color: var(--c-t8)">5.41 µs</div></div>
+          </div>
+        </div>
+
+        <div class="m-grp">
+          <div class="m-lbl">4 pages<small>16 KB</small></div>
+          <div class="m-stack">
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 19.0%; background: var(--c-t1)"></div></div><div class="m-val">1.14 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 24.1%; background: var(--c-t4)"></div></div><div class="m-val">1.45 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 32.7%; background: var(--c-t8)"></div></div><div class="m-val">1.96 µs</div></div>
+          </div>
+        </div>
+
+        <div class="m-grp">
+          <div class="m-lbl">16 pages<small>64 KB</small></div>
+          <div class="m-stack">
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 13.9%; background: var(--c-t1)"></div></div><div class="m-val">0.83 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 15.2%; background: var(--c-t4)"></div></div><div class="m-val">0.91 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 19.5%; background: var(--c-t8)"></div></div><div class="m-val">1.17 µs</div></div>
+          </div>
+        </div>
+
+        <div class="m-grp">
+          <div class="m-lbl">64 pages<small>256 KB</small></div>
+          <div class="m-stack">
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 7.7%; background: var(--c-t1)"></div></div><div class="m-val">0.46 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 7.7%; background: var(--c-sleep)"></div></div><div class="m-val">0.46 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 7.9%; background: var(--c-t4)"></div></div><div class="m-val">0.47 µs</div></div>
+            <div class="m-row"><div class="m-track"><div class="m-fill" style="width: 10.3%; background: var(--c-t8)"></div></div><div class="m-val">0.62 µs</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="m-axis">
+        <div></div>
+        <div class="ticks"><span style="left:1%">0</span><span style="left:33.3%">2 µs</span><span style="left:66.7%">4 µs</span><span style="left:99%">6 µs</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>Takeaway:</b> <code>4T sleeping</code> matches <code>1T</code> (2.47 vs 2.43 µs), isolating active-core overhead. Batching to <b>64 pages</b> cuts 8T cost by <b>89%</b>. Under <code>WP_ASYNC</code>, <code>UFFDIO_COPY_MODE_WP</code> is required to keep faulted-in pages clean.
+    </div>
+  </div>
+</div>
+</diagram>

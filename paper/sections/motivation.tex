@@ -1,0 +1,72 @@
+\section{问题与动机}
+\label{sec:motivation}
+
+在设计用户态压缩内存系统之前，本文先通过受控微基准测试与真实应用剖面，回答三个递进的问题：（1）单纯将通用无损压缩换页迁移至用户态时，三类用户态机制的开销究竟来自何处，能否超越内核 \texttt{zswap}？（2）当工作负载切换为真实 LLM 浮点张量时，内核 \texttt{zswap} 与通用无损压缩为何失效？（3）如果在共享匿名交换空间中直接引入有损语义量化，会引发什么正确性风险？
+
+本节所有定频测量均在物理机 \texttt{ub26-y7000}（Intel Core i5-8300H，4 核 8 线程，22\,GiB RAM，Linux \texttt{7.0.0-48-generic}）上完成，除特别注明与睿频内核基线同频对照外，均锁定 \texttt{governor=performance} 与 \texttt{no\_turbo=1}（定频 2.3\,GHz），每组独立重复 3 至 5 次取中位数。
+
+\subsection{观察一：通用无损换页下，用户态机制难以全面超越内核 \texttt{zswap}}
+
+\paragraph{内核基线标尺。}
+在锁定 2.3\,GHz 条件下，隔离单页缺页探针测得内核 \texttt{zswap\_lz4} 的单页换入中位延迟（P50）为 \texttt{4.80\,$\mu$s}（睿频 3.9\,GHz 下为 \texttt{3.10\,$\mu$s}，全驻留页访问为 \texttt{0.20\,$\mu$s}）。由于解压与页表填充均在触发线程的内核中断上下文中内联完成，内核路径不存在跨线程调度或块层队列往返开销。不过，在 cgroup 内存压力触发同步回收时，内核 \texttt{zswap\_lz4} 的隔离单页 P99 延迟会抬升至 \texttt{395\,$\mu$s}（睿频下 \texttt{203\,$\mu$s}）。
+
+\paragraph{三类用户态机制的开销解剖。}
+我们在相同硬件与 2.3\,GHz 定频下分别剖析了 \texttt{mprotect + SIGSEGV}、\texttt{userfaultfd} 与 \texttt{ublk} 的完整执行路径，核心对照结果汇总于表~\ref{tab:abc_mechanism}。
+
+\begin{table}[t]
+\centering
+\caption{锁定 2.3\,GHz 下三类用户态换页机制与内核 \texttt{zswap\_lz4} 的核心机制开销对照（\texttt{N=3--5} 中位数）。}
+\label{tab:abc_mechanism}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+机制路径 & 单页 P50 & 单页 P99 & 顺序吞吐 & Zipf 吞吐 \\
+         & ($\mu$s) & ($\mu$s) & (相对内核) & (相对内核) \\
+\midrule
+内核 \texttt{zswap\_lz4} & \textbf{4.80} & 395.0 & 1.00$\times$ & \textbf{1.00$\times$} \\
+\texttt{mprotect + SIGSEGV} & 8.70 & 13.0 & --- & --- \\
+\texttt{uffd}（跨线程 \texttt{COPY}） & 8.60 & 14.0 & \textbf{2.38$\times$} (64K) & 0.65--0.86$\times$ \\
+\texttt{uffd}（\texttt{SIGBUS}） & 6.80 & 12.0 & --- & --- \\
+\texttt{ublk\_ram\_lz4}（\texttt{pc=3}） & 18.00 & \textbf{31.0} & 1.23$\times$ & 0.69--0.76$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+第一，\textbf{\texttt{mprotect + SIGSEGV} 在所有维度上均被 \texttt{userfaultfd} 支配，且存在 VMA 分裂死墙。} 单页换入 P50 为 \texttt{8.70\,$\mu$s}，比同机 \texttt{uffd SIGBUS}（\texttt{6.80\,$\mu$s}）慢 28\%，原因在于信号处理函数内调用 \texttt{mprotect(PROT\_READ|PROT\_WRITE)} 修改 VMA 属性后会触发二次 demand-zero 缺页并争用进程的 \texttt{mmap\_write\_lock}。在 8 线程并发缺页下，其吞吐止步于 \texttt{356K\,faults/s}（P50 升至 \texttt{23.0\,$\mu$s}），比 \texttt{uffd SIGBUS}（\texttt{504K\,faults/s}，P50 \texttt{14.0\,$\mu$s}）慢 42\%。更严重的是，离散换出 25,000 个 4\,KiB 页面（约 100\,MiB）即导致进程 VMA 数量从 2,103 膨胀至 \texttt{52,100}，逼近 Linux 默认 \texttt{vm.max\_map\_count = 65,530} 的硬上限，无法支撑常规规模的工作集。
+
+第二，\textbf{\texttt{userfaultfd} 仅在应用语义对齐的大块读场景具备局部优势，无法作为通用透明交换层。} 在同睿频口径下，跨线程 \texttt{UFFDIO\_COPY + LZ4} 单页 P50 为 \texttt{5.00\,$\mu$s}，约为内核 \texttt{zswap\_lz4}（\texttt{3.10\,$\mu$s}）的 1.6$\times$。虽然 \texttt{UFFD\_FEATURE\_SIGBUS} 可消除跨线程唤醒将定频延迟压至 \texttt{6.80\,$\mu$s}，但内核态访问被换出页（如 \texttt{read}/\texttt{write}/\texttt{futex}/\texttt{io\_uring}）会直接返回 \texttt{-EFAULT} 而非触发信号，且信号处理函数存在锁重入死锁风险，因此不能用于通用透明换页。在压缩换入路径中，实测还表明 \texttt{UFFDIO\_MOVE} 会移走暂存缓冲区物理页，导致下次解压每页触发一次 minor fault 与清零（128\,MiB 工作集产生 32,753 次 handler minor fault，64\,KiB 解压阶段耗时达 \texttt{44.0\,$\mu$s}），反而慢于复用常驻缓冲区的 \texttt{UFFDIO\_COPY}（1 次 minor fault，\texttt{3.70\,$\mu$s}）。
+
+为检验多页联合压缩能否摊薄 \texttt{uffd} 的缺页陷入开销，我们在 256\,MiB 工作集、严格 160\,MiB 总内存预算下执行了同轨迹对照实验。结果显示块大小不存在全局最优值：在顺序扫描（\texttt{seq\_scan}）下，64\,KiB 块将 \texttt{uffd}（零空转 \texttt{blocking\_poll}）推至内核的 \texttt{2.38$\times$}（\texttt{208.5K} vs \texttt{87.5K\,ops/s}）；在 16\,KiB 对象对齐访问下，16\,KiB 块精准匹配对象粒度达到内核 \texttt{pc=0} 的 \texttt{1.53$\times$}（默认 \texttt{pc=3} 的 \texttt{2.63$\times$}）；但在无空间局部性的 Zipf 随机热点负载（\texttt{rand\_zipf}, $\alpha=0.99$）下，4\,KiB \texttt{uffd} 仅达内核的 \texttt{0.65--0.86$\times$}，一旦将块放大至 64\,KiB，有效页利用率暴跌至 \texttt{11.9\%}，吞吐雪崩下降 80\%。即使在接入真实数据库 SQLite（16\,KiB 页缓存，严格 256\,MiB cgroup）并叠加异步水位批量换出、CLOCK 淘汰与 \texttt{UFFDIO\_COPY\_MODE\_WP} 干净页免重压后，\texttt{uffd} 也仅在只读全表扫描上以 \texttt{1.15$\times$}（\texttt{307.5} vs \texttt{267.4\,QPS}）小幅反超内核，而在混合读写 OLTP 下受用户态双层内存税（shadow copy 占用 91\,MiB 与分配碎片导致常驻缓存缩水至 104--144\,MiB，内核约 190\,MiB）拖累，仍落后内核最优配置（\texttt{0.49--0.83$\times$}）。
+
+第三，\textbf{\texttt{ublk} 具备完整的全系统透明性与 MGLRU 复用能力，但纯无损换页吞吐受限于块层往返。} 单页请求须穿越 \texttt{swap $\rightarrow$ blk-mq $\rightarrow$ io\_uring $\rightarrow$ 用户态守护进程 $\rightarrow$ io\_uring}，定频单页 P50 为 \texttt{18.0\,$\mu$s}（内核的 3.6$\times$）。借助 \texttt{vm.page-cluster=3}（32\,KiB 批量 I/O）摊薄往返后，单线程顺序读写吞吐可达内核 \texttt{zswap\_lz4} 的 \texttt{1.23$\times$}（\texttt{102.6K} vs \texttt{83.3K\,ops/s}），P99 尾延迟降低 2.1$\times$（隔离单页 P99 降低 12--16$\times$）；进一步启用 4 队列、64 分片无锁压缩与 \texttt{page-cluster=5}（128\,KiB）后，4 线程顺序吞吐上限仍为内核的 \texttt{1.16$\times$}（\texttt{259.7K} vs \texttt{223.4K\,ops/s}），而 4 线程随机 Zipf 为内核的 \texttt{0.62$\times$}。
+
+\paragraph{启示一。}
+由于内核 \texttt{zswap} 的原地内联解压路径极短，单纯在用户态复刻 4\,KiB 无损 LZ4/Zstd 换页无法在通用负载上形成数量级优势。用户态压缩内存系统的合理定位，应当立足于 \texttt{ublk} 的零侵入透明架构，去承接\textbf{内核因无损契约与安全边界而无法实现的领域语义压缩}。
+
+\subsection{观察二：LLM 浮点张量的高熵尾数导致内核 \texttt{zswap} 与无损压缩彻底失效}
+
+当工作负载从常规结构化数据转向大语言模型推理张量时，内存压缩的瓶颈发生根本转移。我们分别在合成高斯分布 $\mathcal{N}(0, 0.02^2)$ BF16 张量（512\,MiB 工作集运行于 320\,MiB cgroup）与真实 \texttt{llama.cpp} 推理引擎（\texttt{Qwen2.5-0.5B-Instruct}，4 并发长上下文会话的真实 FP16 KV-Cache）上测量了无损压缩比与系统吞吐。
+
+\paragraph{高熵尾数导致的香农熵壁垒。}
+IEEE-754 浮点编码中，尽管神经网络权重与激活值的指数位高度集中，但其尾数位（BF16 为 7\,bit、FP16 为 10\,bit）与符号位呈近似均匀的随机分布。通用字节流压缩算法 LZ4 无法跨越 2 字节交错边界捕捉指数相关性：实测原生 LZ4 对真实高斯 BF16 张量的压缩比仅为 \texttt{1.000$\times$}，对真实 \texttt{Qwen2.5-0.5B} FP16 KV-Cache 的非零页压缩比同样仅为 \texttt{1.00$\times$}（119.9\,MiB 物理池对应 120\,MiB 逻辑页）。
+
+即便在用户态引入 100\% 比特精确无损的 2 字节高/低字节平面分离（将指数所在的高字节与尾数所在的低字节重排为两个连续半页），实测压缩比依然触及信息论天花板：BF16 经平面分离 + LZ4 仅达 \texttt{1.102$\times$}、叠加 Zstd-1 仅达 \texttt{1.261$\times$}；而由于 FP16 拥有更多尾数位（10\,bit vs 7\,bit）与更少指数位（5\,bit vs 8\,bit），真实 \texttt{Qwen2.5-0.5B} FP16 KV-Cache 经平面分离 + Zstd-1 的非零页压缩比更低，仅为 \texttt{1.07$\times$}（112.9\,MiB 物理池），且 Zstd 的熵编码 CPU 开销使合成 BF16 推理吞吐较无压缩内存池腰斩 53--57\%。
+
+\paragraph{内核 \texttt{zswap} 的落盘雪崩。}
+由于原生 LZ4 压缩比为 \texttt{1.000$\times$}，内核 \texttt{zswap\_lz4} 在运行时拒绝将不可压缩的浮点页存入内存池（即便将 \texttt{zswap.max\_pool\_percent} 从默认 20\% 放宽至 50\% 亦无济于事），被迫将大量冷张量页同步写入底层机械盘 \texttt{/swap.img}。在 512\,MiB BF16 推理基准中，内核 \texttt{zswap} 的磁盘换出高达 \texttt{81--82K} 页，导致 KV-Cache 注意力流式吞吐跌至 \texttt{0.08--0.10\,tokens/s}，MoE 专家权重流式吞吐跌至 \texttt{0.13--0.18\,tokens/s}。在真实 \texttt{llama.cpp} 4 会话多轮压测中，内核 \texttt{zswap} 溢出磁盘使冷会话换出耗时高达 \texttt{24.5\,s}，平均首字延迟（TTFT）从纯 RAM 的 \texttt{368\,ms} 恶化至 \texttt{2,321\,ms}（6.3$\times$），12 轮多轮问答总耗时从 \texttt{18.34\,s} 暴涨至 \texttt{58.54\,s}（3.19$\times$）。
+
+\paragraph{启示二。}
+通用无损压缩在 LLM 浮点张量上存在不可逾越的 \texttt{1.07--1.26$\times$} 香农熵硬墙。要打破容量壁垒并避免磁盘换页雪崩，必须在换页路径中引入\textbf{面向浮点张量语义的分组量化（如 \texttt{Q8\_0} 与 \texttt{Q4\_0}）}。此类算术量化既破坏字节级无损契约，又依赖浮点/向量运算，内核 \texttt{zswap} 出于通用性与内核态安全约束不可能原生支持，恰好构成用户态 \texttt{ublk} 的不可替代场景。
+
+\subsection{观察三：共享匿名交换空间中，基于内容启发式的有损量化存在致命正确性风险}
+
+将语义量化放入 \texttt{ublk} 块设备后，最直接的集成方式是将 \texttt{/dev/ublkb0} 挂载为系统全局匿名交换分区，并在用户态驱动中通过启发式规则识别“哪些 4\,KiB 页面属于浮点张量、哪些属于进程栈/堆元数据”，从而仅对张量页执行量化、对其余页保持无损。然而，我们的两轮真实故障实验证明，这条看似简单的路径在生产环境中不可靠。
+
+在合成 BF16 基准的初版测试（\texttt{v1}）中，我们编写了 64 通道抽样分类器，将全零通道计为有效以兼容稀疏张量。该分类器在前 34 轮均正常通过，却在第 35 轮误判了一个以零填充为主的进程栈页，量化过程破坏了帧顶部的 8 字节栈金丝雀（\texttt{\_\_stack\_chk\_guard}），函数返回时立即触发 glibc 异常中止：\texttt{*** stack smashing detected ***}。
+
+随后我们将分类器大幅收紧为 256 通道统计指纹（要求非零通道 $\ge 78\%$、正负号各 $\ge 25\%$、无 NaN/Inf 且 $\ge 99.2\%$ 落在合法指数区间）。该分类器在合成基准 36/36 轮中实现零错误，但在接入真实 \texttt{llama-server} 的首轮测试（\texttt{ublk-llama-app-v1}）中，驱动共处理 \texttt{136,806} 个换出页，仅 \texttt{0.0007\%} 的极低误判率就误量化了一个包含 glibc 堆管理结构的匿名页，导致下一次内存分配时直接崩溃：
+\texttt{malloc(): largebin double linked list corrupted (nextsize)}。
+
+\paragraph{启示三。}
+在通用匿名交换空间中，进程的控制面内存（栈帧、glibc 堆链表指针、代码段、BPE 词表）与数据面张量（KV-Cache）共享同一地址空间与换页设备，任何非零误判率都会导致静默数据损坏或进程崩溃。因此，有损语义量化\textbf{不得依赖共享 swap 上的内容启发式猜测}，而必须在系统架构层面将张量数据面与进程控制面物理隔离到不同的后端设备。

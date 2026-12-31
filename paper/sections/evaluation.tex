@@ -1,0 +1,143 @@
+\section{实验评估}
+\label{sec:evaluation}
+
+本节通过微基准测试、真实数据库压测、合成 BF16 LLM 基准以及真实 \texttt{llama.cpp} 推理服务，系统回答以下六个研究问题：
+\begin{itemize}
+\item \textbf{RQ1：} 三类用户态换页机制在通用无损负载下相对内核 \texttt{zswap} 的性能边界是什么？
+\item \textbf{RQ2：} 在真实数据库应用（SQLite 16\,KiB 页缓存）中，\texttt{userfaultfd} 块对齐优化的收益上限与约束是什么？
+\item \textbf{RQ3：} 在 512\,MiB 合成高斯 BF16 LLM 负载下，\texttt{ublk} 语义量化（\texttt{Q8\_0}/\texttt{Q4\_0}）能否突破无损 \texttt{1.26$\times$} 熵墙并兼顾吞吐与注意力数值精度？
+\item \textbf{RQ4：} 接入真实 \texttt{llama.cpp}（\texttt{Qwen2.5-0.5B-Instruct}）多会话长上下文场景后，专用 \texttt{ublk} 块分层的真实压缩倍率、首字延迟（TTFT）、吞吐量与生成质量表现如何？
+\item \textbf{RQ5：} 相比纯内存推理与无损 \texttt{ublk}，语义量化引入了哪些额外延迟、CPU 与精度代价？
+\item \textbf{RQ6：} 在哪些边界条件下方案无法获益甚至出现退化（如 4\,bit 离群值截断与多核自旋争用）？
+\end{itemize}
+
+\subsection{实验环境与评测方法}
+
+所有实验均在物理机 \texttt{ub26-y7000} 上运行：Intel Core i5-8300H（4 核 8 线程，基础频率 2.30\,GHz，最高睿频 4.00\,GHz，支持 AVX2/FMA/F16C，L1d 128\,KiB，L2 1\,MiB，L3 8\,MiB），22\,GiB DDR4 RAM，底层交换文件 \texttt{/swap.img}（8\,GiB）位于机械硬盘（\texttt{WDC WD20SPZX-08UA7}），操作系统为 Ubuntu 26.04.1 LTS（\texttt{Linux 7.0.0-48-generic}）。除 \texttt{baseline-v3} 与 \texttt{uffd-v4} 的同睿频对照外，全部主实验均锁定 2.3\,GHz 定频以消除睿频热降频抖动。真实 LLM 引擎采用从源码静态编译的 \texttt{llama.cpp}（开启 AVX2/FMA/F16C）运行 \texttt{Qwen2.5-0.5B-Instruct-Q4\_K\_M.gguf}（469\,MiB），KV-Cache 精度为默认 IEEE-754 FP16（\texttt{-ctk f16 -ctv f16}）。
+
+\subsection{RQ1：三类用户态机制的通用无损换页对比}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/directions-abc-comparison.png}
+\caption{方向 A（\texttt{userfaultfd}）、方向 B（\texttt{mprotect + SIGSEGV}）与方向 C（\texttt{ublk}）在锁定 2.3\,GHz 下的机制延迟与端到端吞吐横向对照（\texttt{N=3} 中位数）。}
+\label{fig:abc_cmp}
+\end{figure*}
+
+图~\ref{fig:abc_cmp} 与表~\ref{tab:abc_mechanism} 总结了在 256\,MiB 工作集、160\,MiB 内存预算（\texttt{high} 可压缩数据集，LZ4 原始压缩比 \texttt{4.74$\times$}）下的三方向对比。
+
+\paragraph{空间局部性决定 \texttt{uffd} 的成败。}
+图~\ref{fig:uffd_a6} 进一步展示了 Exp A6 中同轨迹、同 160\,MiB 预算下 \texttt{uffd} 块大小扫描与内核 \texttt{zswap\_lz4} 的直接对比。在 \texttt{seq\_scan} 下，64\,KiB 联合压缩将 \texttt{uffd}（\texttt{blocking\_poll}）推至 \texttt{208.5K\,ops/s}（内核 \texttt{87.5K} 的 \texttt{2.38$\times$}），P99 延迟低至 \texttt{69--75\,$\mu$s}（内核 \texttt{365--403\,$\mu$s}）；在 16\,KiB 对象对齐的 \texttt{block\_16k} 下，\texttt{uffd 16KB} 精准匹配对象粒度达到峰值 \texttt{248.9K\,ops/s}（内核 \texttt{pc=0} 的 \texttt{1.53$\times$}、默认 \texttt{pc=3} 因过度预读跌至 \texttt{94.6K} 后的 \texttt{2.63$\times$}）。但在纯随机热点 \texttt{rand\_zipf} 下，内核 \texttt{zswap\_lz4} 达 \texttt{512--601K\,ops/s}（P99 \texttt{5.5--5.6\,$\mu$s}），\texttt{uffd} 最优 4\,KiB 仅达 \texttt{331.6K}（\texttt{blocking\_poll}）至 \texttt{438.8K}（\texttt{busy\_poll\_pinned}），块大小放大至 64\,KiB 后有效页利用率跌至 \texttt{11.9\%}，吞吐雪崩至 \texttt{67.1K\,ops/s}（-80\%）。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/uffd-a6-chunk-vs-kernel.png}
+\caption{Exp A6：相同 256\,MiB 工作集与 160\,MiB 总内存预算下，不同空间局部性负载中 \texttt{uffd}（4--64\,KiB）与内核 \texttt{zswap\_lz4}（\texttt{pc=0/3}）的吞吐对比。}
+\label{fig:uffd_a6}
+\end{figure}
+
+\paragraph{\texttt{ublk} 的透明性与尾延迟优势。}
+在不做任何应用修改的前提下，\texttt{ublk\_ram\_lz4}（\texttt{pc=3}）在单线程 \texttt{seq\_rw} 达 \texttt{102,595\,ops/s}（内核 \texttt{83,328} 的 \texttt{1.23$\times$}，P99 \texttt{194} vs \texttt{411\,$\mu$s}），在 \texttt{rand\_zipf} 达 \texttt{360,154\,ops/s}（内核的 \texttt{0.69--0.76$\times$}，反超 \texttt{uffd blocking\_poll}）。需要诚实说明的是，在 \texttt{ublk} 实验口径中守护进程的压缩池（约 22\,MiB）位于目标应用 160\,MiB cgroup 之外，使应用获得了完整的 160\,MiB 常驻预算；即便扣除该池占用，\texttt{pc=3} 批量 I/O 将单页往返均摊至 \texttt{$\sim$2.1\,$\mu$s/页} 与隔离 P99 低 12--16$\times$ 的结构特征依然成立。
+
+\subsection{RQ2：真实数据库 SQLite 16~KiB 页缓存极限验证}
+
+为验证 \texttt{userfaultfd} 在真实应用中的上限，我们在严格 256\,MiB cgroup 预算下对 SQLite 16\,KiB 页缓存进行了 4 类负载压测（84/84 轮 \texttt{PRAGMA quick\_check == ok}）。在叠加异步水位批量换出（全场景提升 23--39\%）、CLOCK 淘汰、\texttt{UFFDIO\_COPY\_MODE\_WP} 干净页免重压与 \texttt{SIGBUS} 后：
+\begin{itemize}
+\item \textbf{W1 只读全表扫描：} \texttt{uffd\_sigbus\_lz4} 达 \texttt{307.5\,QPS}（P50 \texttt{1.6\,ms}），反超内核 \texttt{pc=0} \texttt{1.15$\times$}（P50 降 58\%）；
+\item \textbf{W4 Zipf 点查：} \texttt{uffd\_sigbus\_zstd} 凭借 \texttt{8.14$\times$} 压缩比在同一 256\,MiB 预算内多腾出 \texttt{+40\,MiB} 常驻缓存，以 \texttt{22.8K\,QPS} 反超内核默认 \texttt{pc=3}（\texttt{22.2K}），接近内核最优 \texttt{pc=0}（\texttt{0.87$\times$}）；
+\item \textbf{W2 区间查 / W3 混合 OLTP：} 受 SQL 解码 CPU 占比（Amdahl 定律）与用户态双层内存税（shadow copy 91\,MiB + 堆碎片使常驻缓存仅 104--144\,MiB，而内核约 190\,MiB）制约，仍落后内核最优配置（\texttt{0.49--0.83$\times$}），且 20\% 写比例下 \texttt{WP\_ASYNC} 额外首写税导致吞吐下降 28\%。
+\end{itemize}
+上述结果进一步证实，通用内存交换仍应交由复用内核 MGLRU 的 \texttt{ublk} 主线承担。
+
+\subsection{RQ3：合成 BF16 LLM 负载下的 \texttt{ublk} 语义量化 Pareto 突破}
+
+在 512\,MiB 真实高斯分布 $\mathcal{N}(0, 0.02^2)$ BF16 张量、320\,MiB cgroup、4 线程、锁定 2.3\,GHz 条件下，我们分别评测了多轮 KV-Cache 注意力流式读取（\texttt{kv\_attn}，128\,MiB/token）与 MoE 专家权重流式 GEMV（\texttt{moe\_gemv}，64\,MiB/token），在换出前使用 \texttt{mlock()} 锁定的随机高斯查询向量 $q \sim \mathcal{N}(0, 0.1^2)$ 预计算精确 FP32 点积参考值，以度量换入后的真实注意力余弦相似度与相对均方根误差（Rel RMSE）。完整结果见表~\ref{tab:bf16_quant} 与图~\ref{fig:kv_pareto}（\texttt{ublk-kv-quant-v2}，\texttt{N=3}，36/36 零错误）。
+
+\begin{table*}[t]
+\centering
+\caption{合成 BF16 LLM 推理卸载实测（\texttt{ublk-kv-quant-v2}，512\,MiB BF16 / 320\,MiB cgroup，4 线程，2.3\,GHz，\texttt{N=3}；内核 \texttt{zswap} 落盘基线引自同配置 \texttt{ublk-llm-v2}）。}
+\label{tab:bf16_quant}
+\footnotesize
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+负载 & 后端配置 & 吞吐量 & Step P50/P99 & 物理池倍率 & 已量化页数 & Attention & Rel \\
+     &          & (tokens/s) & (ms) & (Pool MB) & & Cosine Sim & RMSE \\
+\midrule
+\multirow{7}{*}{\texttt{kv\_attn}}
+ & \texttt{ram\_no\_swap}（1024M 上界） & 30.83 & 32.4 / 32.8 & 1.00$\times$ (RAM) & --- & 1.00000 & 0.0000 \\
+ & \texttt{kernel\_zswap\_lz4}（HDD 溢出） & 0.18 & $\sim$5500 / $\sim$20000 & 1.00$\times$ (HDD) & 0 & 1.00000 & 0.0000 \\
+ & \texttt{ublk\_ram\_lz4} & 5.91 & 150.0 / 330.0 & 1.00$\times$ (1023M) & 0 & 1.00000 & 0.0000 \\
+ & \texttt{ublk\_bf16\_zstd}（无损上限） & 2.75 & 290.0 / 790.0 & 1.26$\times$ (811M) & 0 & 1.00000 & 0.0000 \\
+ & \textbf{\texttt{ublk\_kv\_q8}（语义 Q8\_0）} & \textbf{4.95} & \textbf{150.0 / 460.0} & \textbf{1.88$\times$} (544M) & 745,041 & \textbf{0.99998} & \textbf{0.0072} \\
+ & \textbf{\texttt{ublk\_kv\_q4}（语义 Q4\_0）} & \textbf{4.77} & \textbf{150.0 / 520.0} & \textbf{3.55$\times$} (289M) & 751,523 & \textbf{0.99580} & \textbf{0.0918} \\
+ & \texttt{ublk\_kv\_q4\_lz4} & 4.89 & 150.0 / 480.0 & 3.54$\times$ (289M) & 749,881 & 0.99580 & 0.0917 \\
+\midrule
+\multirow{7}{*}{\texttt{moe\_gemv}}
+ & \texttt{ram\_no\_swap}（1024M 上界） & 61.45 & 16.3 / 16.5 & 1.00$\times$ (RAM) & --- & 1.00000 & 0.0000 \\
+ & \texttt{kernel\_zswap\_lz4}（HDD 溢出） & 0.08 & $\sim$12500 / $\sim$20000 & 1.00$\times$ (HDD) & 0 & 1.00000 & 0.0000 \\
+ & \texttt{ublk\_ram\_lz4} & 14.37 & 61.0 / 160.0 & 1.00$\times$ (1023M) & 0 & 1.00000 & 0.0000 \\
+ & \texttt{ublk\_bf16\_zstd}（无损上限） & 6.17 & 130.0 / 380.0 & 1.26$\times$ (811M) & 0 & 1.00000 & 0.0000 \\
+ & \textbf{\texttt{ublk\_kv\_q8}（语义 Q8\_0）} & \textbf{11.09} & \textbf{65.6 / 200.0} & \textbf{1.88$\times$} (544M) & 745,041 & \textbf{0.99999} & \textbf{0.0066} \\
+ & \textbf{\texttt{ublk\_kv\_q4}（语义 Q4\_0）} & \textbf{10.60} & \textbf{76.8 / 170.0} & \textbf{3.55$\times$} (289M) & 751,523 & \textbf{0.99645} & \textbf{0.0843} \\
+ & \texttt{ublk\_kv\_q4\_lz4} & 10.21 & 80.9 / 250.0 & 3.54$\times$ (289M) & 749,881 & 0.99649 & 0.0839 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/ublk-kv-quant-pareto.png}
+\caption{合成 BF16 LLM 负载下 \texttt{ublk} 语义量化（\texttt{Q8\_0} / \texttt{Q4\_0}）相对无损 \texttt{bf16\_zstd} 与内核 \texttt{zswap}+HDD 的容量--吞吐 Pareto 前沿及注意力余弦相似度。}
+\label{fig:kv_pareto}
+\end{figure*}
+
+数据表明三点因果结论：（1）\textbf{容量与吞吐同步突破：} \texttt{ublk\_kv\_q8} 与 \texttt{ublk\_kv\_q4} 分别将物理池压缩比从无损极限 \texttt{1.26$\times$} 提升至 \texttt{1.88$\times$}（544\,MiB）与 \texttt{3.55$\times$}（289\,MiB），同时因无分支定长向量算术远快于 Zstd 哈希链与熵编码，两者的端到端解码吞吐反而比无损 \texttt{bf16\_zstd} 快 \texttt{1.72$\times$--1.80$\times$}（相较内核 \texttt{zswap}+HDD 提升 \texttt{27.5$\times$--138$\times$}），Step P50 延迟近乎减半。（2）\textbf{高精度保持：} 在高斯张量上，\texttt{kv\_q8} 的注意力余弦相似度达 \texttt{0.99998--0.99999}（Rel RMSE \texttt{0.0066--0.0072}），\texttt{kv\_q4} 亦达 \texttt{0.99580--0.99645}。（3）\textbf{4\,bit 熵极限验证：} \texttt{kv\_q4\_lz4} 的压缩比（\texttt{3.54$\times$}）与纯 \texttt{kv\_q4}（\texttt{3.55$\times$}）完全重合，说明 4\,bit 打包后已不存在可压缩字节冗余。
+
+\subsection{RQ4：真实 \texttt{llama.cpp} 多会话 FP16 KV-Cache 端到端验证}
+
+为检验方案在真实推理引擎与真实模型权重上的表现，我们在未修改 \texttt{llama.cpp} 源码的情况下，使用 \texttt{LD\_PRELOAD=libuzswap\_kv\_tier.so} 启动 \texttt{llama-server}（\texttt{Qwen2.5-0.5B-Instruct Q4\_K\_M}，4 并发槽位 $\times$ 8\,KiB 上下文，FP16 KV-Cache 预分配 384\,MiB）。实验先为 4 个槽位分别预填充约 2,504\,token 的独立技术文档（文档中嵌入端口、超时、架构师姓名、内核参数等 8 项精确事实），共填充约 120\,MiB 真实非零 FP16 KV-Cache；随后执行 3 轮冷会话驱逐与多轮恢复问答（每轮 4 槽位共 12 次补全，贪婪采样 \texttt{temperature=0}，\texttt{cache\_prompt=true}，共生成 381 个真实 token），记录每轮 TTFT、解码速度、换出耗时、真实非零物理池大小、8 题事实召回率以及基于 \texttt{llama-server} 返回 \texttt{logprob} 计算的真实困惑度（Perplexity, PPL）。实测结果见表~\ref{tab:llama_app} 与图~\ref{fig:llama_app}。
+
+\begin{table*}[t]
+\centering
+\caption{真实 \texttt{llama.cpp}（\texttt{Qwen2.5-0.5B-Instruct}）4 并发长上下文多会话 FP16 KV-Cache 换出/换入端到端实测（\texttt{ublk-llama-app-v2}，12 轮 / 381 真实 token，锁定 2.3\,GHz，6/6 零崩溃）。}
+\label{tab:llama_app}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+后端配置 & 平均 TTFT / P50 & Decode & 12 轮总耗时 & 换出耗时 & 真实非零池倍率 & 事实召回 & Token 一致率 & 真实 PPL \\
+         & (ms) & (tok/s) & (s) & (ms) & (Pool MB) & (8 题) & (相对 RAM) & ($\Delta$\%) \\
+\midrule
+\texttt{ram\_no\_swap}（纯 RAM） & 368 / 369 & 27.32 & 18.34 & 0 & 1.00$\times$ (RAM) & \textbf{8/8} & 100.0\% & 1.197 (+0.00\%) \\
+\texttt{kernel\_zswap\_lz4}（HDD） & 2,321 / 446 & 24.96 & 58.54 & 24,549 & zswap+HDD & \textbf{8/8} & 100.0\% & 1.197 (+0.00\%) \\
+\texttt{ublk\_ram\_lz4}（无损） & 486 / 475 & 23.84 & 21.77 & 243 & 1.00$\times$ (119.9M) & \textbf{8/8} & 100.0\% & 1.197 (+0.00\%) \\
+\texttt{ublk\_fp16\_zstd}（无损） & 501 / 502 & 24.36 & 21.78 & 243 & 1.07$\times$ (112.9M) & \textbf{8/8} & 100.0\% & 1.197 (+0.00\%) \\
+\textbf{\texttt{ublk\_kv\_f16\_q8}（Q8\_0）} & \textbf{500 / 509} & \textbf{24.20} & \textbf{21.83} & \textbf{244} & \textbf{1.88$\times$} (64.0M) & \textbf{8/8} & \textbf{71.2\%} & \textbf{1.184 (-1.10\%)} \\
+\texttt{ublk\_kv\_f16\_q4}（Q4\_0） & 558 / 567 & 23.79 & 23.03 & 244 & 3.56$\times$ (33.9M) & 3/8 & 21.2\% & 1.469 (+22.67\%) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/ublk-llama-app-results.png}
+\caption{真实 \texttt{llama.cpp}（\texttt{Qwen2.5-0.5B}）多会话 KV-Cache 换出/换入实测：左图为 12 轮总耗时与平均 TTFT，右图为剔除零页后的真实物理池占用与生成困惑度/事实召回率。}
+\label{fig:llama_app}
+\end{figure*}
+
+实验结果清晰验证了专用 \texttt{ublk} 块分层在真实推理服务中的实用价值：
+\begin{enumerate}
+\item \textbf{真实 FP16 KV-Cache 彻底击穿无损压缩假设：} 真实模型的 FP16 KV-Cache 经 \texttt{ublk\_ram\_lz4} 压缩比仅为 \texttt{1.00$\times$}（119.9\,MiB），即使叠加平面分离与 Zstd-1（\texttt{ublk\_fp16\_zstd}）也仅达 \texttt{1.07$\times$}（112.9\,MiB）。内核 \texttt{zswap\_lz4} 因此溢出机械盘，12 轮总耗时达 \texttt{58.54\,s}，平均 TTFT 达 \texttt{2,321\,ms}，冷会话换出耗时 \texttt{24.5\,s}。
+\item \textbf{\texttt{ublk\_kv\_f16\_q8} 达成容量、速度与质量的最佳平衡：} 专用块设备配合 \texttt{--trust-fp16} 稳定量化了全部 \texttt{37,524} 个非零 KV-Cache 页，物理池占用降至 \texttt{64.0\,MiB}（真实非零倍率 \texttt{1.88$\times$}，节省 \texttt{46.6\%} 物理内存）；12 轮总耗时 \texttt{21.83\,s}，仅比纯 RAM（\texttt{18.34\,s}）慢 19\%，比内核 \texttt{zswap}+HDD 快 \texttt{2.68$\times$}（平均 TTFT 快 \texttt{4.64$\times$}，换出快 \texttt{100$\times$}）。在真实生成质量方面，\texttt{ublk\_kv\_f16\_q8} 的 8 项长上下文事实召回全部正确（\textbf{8/8}），其中 6/12 轮输出与纯 RAM 逐字完全一致（例如 Slot 0 准确回答 \textit{``The primary coordinator port of AtlasKV-9 is 7419, and the Raft election timeout is 450 milliseconds.''}），平均对数概率偏差仅 \texttt{0.0130\,nats}，困惑度 \texttt{1.184}（相对纯 RAM \texttt{1.197} 为 \texttt{-1.10\%}，零质量退化）。
+\end{enumerate}
+
+\subsection{RQ5 与 RQ6：额外开销、异常退化与边界剖析}
+
+\paragraph{额外延迟开销来源（RQ5）。}
+对比 \texttt{ram\_no\_swap}（12 轮 \texttt{18.34\,s}，TTFT \texttt{368\,ms}）与 \texttt{ublk\_kv\_f16\_q8}（\texttt{21.83\,s}，TTFT \texttt{500\,ms}），冷会话恢复的单轮首字延迟增加了约 \texttt{132\,ms}，且与无损 \texttt{ublk\_ram\_lz4}（\texttt{486\,ms}）仅相差 \texttt{14\,ms}。这说明额外延迟主要来自内核页缓存缺页与 \texttt{ublk} 块读往返本身，\texttt{Q8\_0} 实时反量化的计算开销在 4 核 CPU 上仅占约 10\%，几乎被块读开销掩盖。
+
+\paragraph{异常退化一：\texttt{Q4\_0} 在真实 0.5B 小模型上的离群值截断（RQ6）。}
+与合成高斯微基准（\texttt{kv\_q4} 余弦相似度 \texttt{0.9958}）形成鲜明对比的是，真实 \texttt{Qwen2.5-0.5B} 模型在 \texttt{ublk\_kv\_f16\_q4}（\texttt{3.56$\times$}，33.9\,MiB）下困惑度上升至 \texttt{1.469}（\texttt{+22.67\%}），事实召回跌至 \texttt{3/8}，并在 Slot 2 问答中出现典型复读退化（\textit{``The target ISA for VectorForge-17 is x864646464646464646464''}）。原因在于真实 Transformer 的 Key 投影存在显著通道离群值，而每 32 元素对称 \texttt{Q4\_0} 仅 15 个量化级，离群值拉大缩放因子后导致同组普通元素严重截断；小参数模型（0.5B）的冗余度低，对 Key 量化噪声尤为敏感。这一负向结果清晰标定了当前方案的精度边界：通用与小参数模型应默认采用 \texttt{Q8\_0}，而 \texttt{Q4\_0} 需结合更大规模模型（7B--70B）或非对称/离群值保留策略（例如 Key 采用 8\,bit、Value 采用 4\,bit）［需要实验］。
+
+\paragraph{异常退化二：4 核宿主机上的自旋抢核与共享 swap 误判崩溃（RQ6）。}
+在 4 核 8 线程宿主机上，为 4 个 \texttt{ublk} 队列开启 50\,$\mu$s 忙等自旋会导致守护进程与 4 线程推理负载争抢物理核，单页换入 P50 从 \texttt{18\,$\mu$s} 恶化至 \texttt{53\,$\mu$s}；关闭自旋（\texttt{spin=0}）即可消除该退化。此外，第~\ref{sec:motivation} 节记录的共享 swap 启发式误判崩溃（\texttt{v1} 栈金丝雀损坏与 \texttt{llama-server} \texttt{largebin} 堆链表损坏）表明，专用块设备隔离是语义量化安全落地的必要前提。

@@ -1,0 +1,13 @@
+\section{相关工作}
+\label{sec:related}
+
+本文工作与三个方向的研究密切相关：内核压缩内存交换、用户态内存管理与远端内存系统，以及面向大语言模型推理的 KV-Cache 压缩与卸载。
+
+\paragraph{内核压缩内存与透明卸载。}
+Linux 内核 \texttt{zswap}~\cite{linux_zswap} 与 Google 提出的软件定义远端内存~\cite{laga2019zswap} 将压缩内存池置于磁盘交换之前，通过 LZ4/LZO/Zstd 在内核态透明压缩冷匿名页；Meta 的 TMO~\cite{weiner2022tmo} 基于 PSI（Pressure Stall Information）动态调节容器内存回收与压缩卸载比例，并推动了 MGLRU~\cite{linux_mglru} 在生产数据中心的落地。上述系统均面向通用匿名内存，必须严格维持 100\% 字节无损契约，因此在面对高熵浮点 LLM 张量时压缩比受限于 \texttt{1.00--1.07$\times$} 并触发落盘退化。本文保留了内核页缓存与 MGLRU 的透明管理框架，通过用户态专用 \texttt{ublk} 设备补足内核无法提供的领域语义量化能力。
+
+\paragraph{用户态缺页管理与块设备卸载。}
+大量远端内存与用户态换页系统基于 \texttt{userfaultfd} 或页保护信号构建，例如 AIFM~\cite{ruan2020aifm} 通过应用集成的智能指针绕过内核页表开销，Semeru~\cite{wang2020semeru} 面向托管运行时协同管理远端内存与垃圾回收。本文第~\ref{sec:motivation} 节与第~\ref{sec:evaluation} 节在 Linux 7.0 上对 \texttt{userfaultfd}、\texttt{mprotect + SIGSEGV} 与 \texttt{ublk}~\cite{linux_ublk} 进行了同机定频的机制解剖，量化了三者在单页延迟、VMA 分裂、块利用率以及真实数据库 SQLite 上的收益边界，指出了用户态通用无损换页的物理限制。
+
+\paragraph{LLM 推理 KV-Cache 压缩与卸载。}
+针对 LLM 推理中的 KV-Cache 内存瓶颈，vLLM~\cite{kwon2023vllm} 通过 PagedAttention 消除显存碎片；FlexGen~\cite{sheng2023flexgen} 与 InfiniGen~\cite{lee2024infinigen} 研究了 GPU 显存与主机内存/磁盘之间的权重与 KV-Cache 调度预取；KIVI~\cite{liu2024kivi} 与 KVQuant~\cite{hooper2024kvquant} 深入分析了 Transformer Key 通道离群值特征并提出了非对称 2--4\,bit 量化算法。与上述在推理引擎内部重写算子或调度器的工作不同，本文探索了\textbf{操作系统块设备层}的零源码修改路径：借助 \texttt{ublk} 与 \texttt{LD\_PRELOAD} 在冷会话换出/换入边界透明执行 \texttt{Q8\_0}/\texttt{Q4\_0} 量化，同时本文在真实 \texttt{Qwen2.5-0.5B} 上的负向实测也从系统侧印证了 KIVI/KVQuant 关于 Key 通道离群值导致朴素对称 4\,bit 退化的结论。

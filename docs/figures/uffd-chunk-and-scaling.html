@@ -1,0 +1,244 @@
+<!--
+Design:
+1. Point: Left (Exp A3, uffd-v5 locked 2.3 GHz, fixed 128 MiB): Amortized full-chunk P50 of COPY+LZ4 vs MOVE+LZ4,
+   showing COPY+LZ4 (minflt=1, 3.7 us pure decomp) beats MOVE+LZ4 (minflt=32.8K, 44.0 us fault+zero+decomp) by ~2x.
+   Right (Exp A5, uffd-v5 locked 2.3 GHz, COPY mode): Multi-thread scaling comparing disjoint vs shared_random,
+   showing sharded_fd drops 49% (324K -> 167K, P99 477 us) under shared_random while sigbus stays at 550K (P99 23 us).
+2. Form: Side-by-side 2-panel scientific chart (uffd-v5, governor=performance, no_turbo=1, N=5 median).
+-->
+<diagram width="1280" title="Direction A (userfaultfd): Chunk Amortization &amp; COPY Concurrent Scaling" subtitle="ub26-y7000 · Linux 7.0.0-48-generic · uffd-v5 (governor=performance, no_turbo=1 @ 2.3 GHz, N=5 median, 0 errors)">
+<style>
+  :root {
+    --c-copy: #1f6feb;
+    --c-move: #d97706;
+    --c-sigbus: #0d9488;
+    --c-shard: #1f6feb;
+    --c-shared: #dc2626;
+    --c-nh: #d97706;
+    --c-1h: #64748b;
+    --grid: #e2e8f0;
+    --ink-muted: #64748b;
+  }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: stretch; }
+  .panel {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .p-head { border-bottom: 1px solid #f1f5f9; padding-bottom: 10px; margin-bottom: 12px; }
+  .p-title { font-size: 15px; font-weight: 700; color: #0f172a; }
+  .p-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+
+  .leg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 14px; }
+  .leg span { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  .groups { display: flex; flex-direction: column; gap: 13px; }
+  .grp { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: center; }
+  .glbl { font-size: 12px; font-weight: 700; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .glbl small { display: block; font-size: 10px; font-weight: 600; color: #0d9488; font-family: Inter, sans-serif; }
+  .stack { display: flex; flex-direction: column; gap: 4px; }
+  .brow { display: grid; grid-template-columns: 1fr 94px; gap: 8px; align-items: center; }
+
+  /* Left: 0..14.0 us/page linear */
+  .track-l {
+    position: relative;
+    height: 15px;
+    background: #f8fafc;
+    border-radius: 3px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(28.6% - 1px), var(--grid) calc(28.6% - 1px), var(--grid) 28.6%,
+      transparent 28.6%,
+      transparent calc(57.1% - 1px), var(--grid) calc(57.1% - 1px), var(--grid) 57.1%,
+      transparent 57.1%,
+      transparent calc(85.7% - 1px), var(--grid) calc(85.7% - 1px), var(--grid) 85.7%,
+      transparent 85.7%
+    );
+  }
+
+  /* Right: 0..600K faults/s linear */
+  .track-r {
+    position: relative;
+    height: 13px;
+    background: #f8fafc;
+    border-radius: 3px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(33.3% - 1px), var(--grid) calc(33.3% - 1px), var(--grid) 33.3%,
+      transparent 33.3%,
+      transparent calc(66.7% - 1px), var(--grid) calc(66.7% - 1px), var(--grid) 66.7%,
+      transparent 66.7%
+    );
+  }
+  .fill { height: 100%; border-radius: 3px; }
+  .val { font-size: 11px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val.win { color: #0f766e; }
+  .val.warn { color: #dc2626; }
+
+  .axis { display: grid; grid-template-columns: 92px 1fr 94px; gap: 10px; margin-top: 8px; }
+  .ticks { position: relative; height: 16px; font-size: 11px; color: var(--ink-muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  .note-blue {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    font-size: 12px;
+    color: #1e3a8a;
+    line-height: 1.45;
+  }
+  .note-teal {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    font-size: 12px;
+    color: #115e59;
+    line-height: 1.45;
+  }
+</style>
+
+<div class="two-col">
+  <!-- Left Panel: Exp A3 (0..14.0 us/page => width% = (val / 14.0) * 100) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(a) Exp A3: Amortized Full-Chunk P50 (µs/page, +LZ4)</div>
+        <div class="p-sub">Fixed 128 MiB @ 2.3 GHz · full-chunk assumption (first-byte rises 8.6 → 30.0 µs)</div>
+      </div>
+
+      <div class="leg">
+        <span><i class="dot" style="background: var(--c-copy)"></i>COPY + LZ4 (minflt=1)</span>
+        <span><i class="dot" style="background: var(--c-move)"></i>MOVE + LZ4 (minflt=32.8K)</span>
+      </div>
+
+      <div class="groups">
+        <div class="grp">
+          <div class="glbl">1p (4KB)<small>LZ4 4.74×</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 61.4%; background: var(--c-copy)"></div></div><div class="val">8.60 µs</div></div>
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 92.9%; background: var(--c-move)"></div></div><div class="val">13.00 µs</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">2p (8KB)<small>LZ4 5.31×</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 39.3%; background: var(--c-copy)"></div></div><div class="val">5.50 µs</div></div>
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 60.7%; background: var(--c-move)"></div></div><div class="val">8.50 µs</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">4p (16KB)<small>LZ4 5.66×</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 23.2%; background: var(--c-copy)"></div></div><div class="val win">3.25 µs</div></div>
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 39.3%; background: var(--c-move)"></div></div><div class="val">5.50 µs</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">8p (32KB)<small>LZ4 5.86×</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 15.1%; background: var(--c-copy)"></div></div><div class="val win">2.12 µs</div></div>
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 28.6%; background: var(--c-move)"></div></div><div class="val">4.00 µs</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">16p (64KB)<small>LZ4 5.96×</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 13.4%; background: var(--c-copy)"></div></div><div class="val win">1.88 µs</div></div>
+            <div class="brow"><div class="track-l"><div class="fill" style="width: 25.9%; background: var(--c-move)"></div></div><div class="val">3.62 µs</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="axis">
+        <div></div>
+        <div class="ticks"><span style="left:1%">0</span><span style="left:28.6%">4 µs</span><span style="left:57.1%">8 µs</span><span style="left:85.7%">12 µs</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="note-blue">
+      <b>Corrected Attribution:</b> At 64 KB + LZ4, <code>MOVE</code>'s 44.0 µs stage is <b>staging-page fault + zero-fill + decomp</b> (32,753 minflts), not slower LZ4. Final chunk size awaits Exp A6 effective-page traces.
+    </div>
+  </div>
+
+  <!-- Right Panel: Exp A5 COPY (0..600K faults/s => width% = (val / 600000) * 100) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(b) Exp A5: Concurrent <code>COPY</code> Scaling (Disjoint vs Shared)</div>
+        <div class="p-sub">Aggregate throughput (faults/s @ 2.3 GHz, 4C/8T) · 8,192 faults/thread</div>
+      </div>
+
+      <div class="leg">
+        <span><i class="dot" style="background: var(--c-sigbus)"></i>sigbus</span>
+        <span><i class="dot" style="background: var(--c-shard)"></i>sharded_fd (disjoint)</span>
+        <span><i class="dot" style="background: var(--c-shared)"></i>sharded_fd (shared)</span>
+        <span><i class="dot" style="background: var(--c-nh)"></i>single_fd_nh</span>
+        <span><i class="dot" style="background: var(--c-1h)"></i>single_fd_1h</span>
+      </div>
+
+      <div class="groups">
+        <div class="grp">
+          <div class="glbl">1 Fault T</div>
+          <div class="stack">
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 24.2%; background: var(--c-sigbus)"></div></div><div class="val win">145.1K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 18.7%; background: var(--c-shard)"></div></div><div class="val">112.4K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 18.5%; background: var(--c-nh)"></div></div><div class="val">111.0K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 18.8%; background: var(--c-1h)"></div></div><div class="val">113.0K</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">4 Fault T</div>
+          <div class="stack">
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 83.2%; background: var(--c-sigbus)"></div></div><div class="val win">499.1K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 47.6%; background: var(--c-shard)"></div></div><div class="val">285.4K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 40.3%; background: var(--c-shared)"></div></div><div class="val">241.6K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 46.3%; background: var(--c-nh)"></div></div><div class="val">277.6K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 35.2%; background: var(--c-1h)"></div></div><div class="val">211.2K</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">8 Fault T</div>
+          <div class="stack">
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 91.7%; background: var(--c-sigbus)"></div></div><div class="val win">550K (sh)</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 54.0%; background: var(--c-shard)"></div></div><div class="val">324.2K</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 27.8%; background: var(--c-shared)"></div></div><div class="val warn">167K (477µs)</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 24.6%; background: var(--c-nh)"></div></div><div class="val warn">148K (1.1ms)</div></div>
+            <div class="brow"><div class="track-r"><div class="fill" style="width: 30.8%; background: var(--c-1h)"></div></div><div class="val">185.0K</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="axis">
+        <div></div>
+        <div class="ticks"><span style="left:1%">0</span><span style="left:33.3%">200K</span><span style="left:66.7%">400K</span><span style="left:99%">600K</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="note-teal">
+      <b>Contention Verdict:</b> Under 8T <code>shared_random</code> + <code>hybrid_spin</code>, <code>sharded_fd</code> drops <b>-49%</b> (P99 <b>477 µs</b>) and <code>single_fd_nh</code> hits <b>1.1 ms</b> P99. <code>sigbus</code> stays at <b>550K</b> (P99 23 µs) but is limited to private heaps (no kernel-space access).
+    </div>
+  </div>
+</div>
+</diagram>

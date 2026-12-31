@@ -1,0 +1,68 @@
+\section{设计概述}
+\label{sec:overview}
+
+基于第~\ref{sec:motivation} 节的三项实证观察，本文提出面向 LLM 推理的专用 \texttt{ublk} 语义量化分层机制，包含用户态多队列压缩块设备驱动 \texttt{uzswap\_ublk\_drv} 与零源码修改的 \texttt{LD\_PRELOAD} 分层拦截库 \texttt{libuzswap\_kv\_tier.so}。
+
+\subsection{设计目标与基本假设}
+
+系统围绕四项可验证目标展开：
+\begin{enumerate}
+\item \textbf{零误判数据隔离：} 通过专用块设备将可量化的 KV-Cache 缓冲区与进程控制面内存彻底隔离，无需内容启发式分类即可保证 0\% 控制面损坏风险。
+\item \textbf{零引擎源码入侵：} 不修改 \texttt{llama.cpp} 等推理引擎代码，通过标准动态链接拦截接口即可透明启用语义量化换出与换入。
+\item \textbf{突破浮点无损熵上限：} 对真实 FP16 / BF16 KV-Cache 达成 \texttt{1.88$\times$--3.56$\times$} 的非零物理内存池压缩比，避免内核 \texttt{zswap} 的磁盘换页退化，同时在 \texttt{Q8\_0} 模式下保持真实推理困惑度与事实召回零退化。
+\item \textbf{低尾延迟与无死锁运行：} 利用多队列与分片锁避免多线程争用，并确保用户态驱动自身在宿主机内存紧张时不会触发自换出死锁。
+\end{enumerate}
+
+本文假设目标推理引擎将 KV-Cache 分配为较大粒度的连续对齐内存块（例如 \texttt{llama.cpp} 中通过 \texttt{posix\_memalign} 分配 $\ge 64$\,MiB 的统一 KV 缓冲区），且宿主内核版本支持 Linux \texttt{ublk\_drv} 与 \texttt{io\_uring}。
+
+\subsection{系统整体架构}
+
+图~\ref{fig:arch} 展示了本文方案的整体架构与数据通路。在应用进程侧，\texttt{llama-server} 启动时通过环境变量加载 \texttt{libuzswap\_kv\_tier.so}。推理引擎的栈、glibc 堆、BPE 词表与计算图元数据继续走常规系统内存分配，只读模型权重继续通过 \texttt{mmap} 映射底层 GGUF 文件；唯有大块对齐分配（\texttt{size >= 64\,MiB}，对应 KV-Cache 缓冲区）被拦截并重定向为对专用用户态块设备 \texttt{/dev/ublkbX} 的 \texttt{MAP\_SHARED} 内存映射。
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize\sffamily,
+  box/.style={draw=black!75, rounded corners=2pt, align=center, minimum height=7mm, inner sep=4pt, fill=white},
+  hlbox/.style={draw=blue!70!black, thick, rounded corners=2pt, align=center, minimum height=7mm, inner sep=4pt, fill=blue!6},
+  kernbox/.style={draw=black!60, dashed, rounded corners=3pt, inner sep=6pt, fill=black!3},
+  ublkbox/.style={draw=teal!70!black, thick, rounded corners=3pt, inner sep=6pt, fill=teal!5},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, draw=black!75},
+  darr/.style={{Stealth[length=2mm]}-{Stealth[length=2mm]}, thick, draw=blue!70!black}
+]
+  % Left: Application Process
+  \node[box, minimum width=42mm] (ctrl) {栈 / glibc 堆 / BPE 词表\\（100\% 无损系统 RAM）};
+  \node[box, below=3mm of ctrl, minimum width=42mm] (weights) {GGUF 模型权重（469\,MiB）\\（只读 \texttt{mmap} 干净页缓存）};
+  \node[hlbox, below=3.5mm of weights, minimum width=42mm] (kvbuf) {FP16 KV-Cache 缓冲区\\（拦截 \texttt{posix\_memalign} $\ge$64\,MiB）};
+
+  % Middle: Linux Kernel
+  \node[box, right=14mm of weights, minimum width=36mm, yshift=-6mm] (pcache) {Linux 页缓存与缺页路径\\（\texttt{MAP\_SHARED} / MGLRU）};
+  \node[box, below=4mm of pcache, minimum width=36mm] (ublkdrv) {内核 \texttt{ublk\_drv} + \texttt{blk-mq}\\暴露 \texttt{/dev/ublkbX}};
+
+  % Right: Userspace ublk daemon
+  \node[box, right=14mm of pcache, minimum width=48mm, yshift=3mm] (uring) {4 队列 \texttt{io\_uring}（\texttt{SQE128}, \texttt{spin=0}）\\无锁并行处理块读写请求};
+  \node[hlbox, below=3.5mm of uring, minimum width=48mm] (quant) {无分支语义量化内核（\texttt{--trust-fp16}）\\FP16/BF16 $\leftrightarrow$ \texttt{Q8\_0} (1.88$\times$) / \texttt{Q4\_0} (3.56$\times$)};
+  \node[box, below=3.5mm of quant, minimum width=48mm] (store) {64 分片压缩内存池（\texttt{mlockall} 防死锁）\\非零页精确统计与零页去重};
+
+  \begin{scope}[on background layer]
+    \node[draw=black!50, rounded corners=3pt, inner sep=5pt, fill=black!2, fit=(ctrl)(weights)(kvbuf), label={[font=\footnotesize\bfseries\sffamily]above:\texttt{llama-server}（\texttt{LD\_PRELOAD}）}] (app) {};
+    \node[kernbox, fit=(pcache)(ublkdrv), label={[font=\footnotesize\bfseries\sffamily]above:Linux 7.0 内核态}] (kern) {};
+    \node[ublkbox, fit=(uring)(quant)(store), label={[font=\footnotesize\bfseries\sffamily]above:\texttt{uzswap\_ublk\_drv}（用户态守护进程）}] (daemon) {};
+  \end{scope}
+
+  % Arrows
+  \draw[darr] (kvbuf.east) -- node[above, font=\scriptsize, fill=white, inner sep=1pt] {\texttt{MAP\_SHARED}} (pcache.west);
+  \draw[darr] (pcache.south) -- (ublkdrv.north);
+  \draw[darr] (ublkdrv.east) -- node[above, font=\scriptsize, sloped, fill=white, inner sep=1pt] {\texttt{io\_uring}} (uring.west);
+  \draw[arr] (uring.south) -- (quant.north);
+  \draw[arr] (quant.south) -- (store.north);
+\end{tikzpicture}
+\caption{面向 LLM 推理的专用 \texttt{ublk} 语义量化分层架构。进程控制面与只读模型权重保持在常规无损内存路径，仅大块 FP16 KV-Cache 通过 \texttt{LD\_PRELOAD} 映射至专用 \texttt{/dev/ublkbX}，彻底消除启发式误判风险。}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{一次完整换出与冷会话恢复的执行流程}
+
+当多会话推理服务完成某用户会话的提示词预填充（prefill）并进入空闲等待期时，内核页回收（或显式驱逐）将 \texttt{/dev/ublkbX} 上已写脏的 FP16 KV-Cache 4\,KiB 页面通过 \texttt{blk-mq} 与 \texttt{io\_uring} 批量提交给 \texttt{uzswap\_ublk\_drv}。驱动工作线程在分片锁外检查零页；对于非零页，因设备启用 \texttt{--trust-fp16} 标志，直接以每 32 个 FP16 元素为一组执行对称量化（\texttt{Q8\_0} 压至 2,176 字节，\texttt{Q4\_0} 压至 1,152 字节），随后仅在写入内存槽位时短暂获取对应分片锁，最后通知内核完成写回并释放对应物理页缓存。
+
+当该会话收到下一轮用户提问时，\texttt{llama-server} 复用已缓存的上下文前缀并访问对应 KV-Cache 虚拟地址。硬件触发页缓存缺页异常，内核通过 \texttt{ublk\_drv} 向用户态驱动下发读请求。驱动从分片槽位取出紧凑量化块，在锁外实时反量化回 IEEE-754 FP16 格式并填充至内核共享缓冲区，内核随即建立页表映射并恢复推理线程继续执行注意力计算与自回归解码。整个过程对推理引擎完全透明。

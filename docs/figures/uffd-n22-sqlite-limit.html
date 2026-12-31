@@ -1,0 +1,240 @@
+<!--
+Design:
+1. Point: Left: End-to-end SQLite 16KB QPS normalized to kernel zswap_lz4 (pc=0 = 1.00x) across 4 SQL workloads
+   (W1 scan, W2 range, W3 OLTP, W4 Zipf), showing uffd_sigbus_lz4 wins W1 (1.15x) and uffd_sigbus_zstd beats
+   default kernel pc=3 on W4 (1.02x vs pc=3, 0.87x vs pc=0), while kernel pc=0 leads W2/W3 due to larger resident cache.
+   Right: Ablation study showing exact QPS deltas of Async Eviction (+19%..+28% everywhere), Clean-Skip Shadow Copy
+   (+29% on W1 read-only vs -28% on W3 write-heavy OLTP), and SIGBUS (+14%..+26% over cross_thread).
+2. Form: Side-by-side 2-panel scientific chart (n22-sqlite-v2, strict 256 MiB cgroup, 2.3 GHz locked, N=3 median).
+-->
+<diagram width="1280" title="N-22 Direction A Extreme Limit: SQLite 16KB Page Cache (256 MiB Cgroup)" subtitle="ub26-y7000 · 465 MiB SQLite DB (16KB pages) · MemoryMax=256 MiB · governor=performance, no_turbo=1 @ 2.3 GHz · N=3 median · 84/84 integrity ok">
+<style>
+  :root {
+    --c-k0: #64748b;
+    --c-k3: #94a3b8;
+    --c-cross: #1f6feb;
+    --c-sig: #0d9488;
+    --c-zstd: #7c3aed;
+    --c-pos: #0d9488;
+    --c-neg: #dc2626;
+    --grid: #e2e8f0;
+    --ink-muted: #64748b;
+  }
+
+  .two-col { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: stretch; }
+  .panel {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .p-head { border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 10px; }
+  .p-title { font-size: 14.5px; font-weight: 700; color: #0f172a; }
+  .p-sub { font-size: 11.5px; color: var(--ink-muted); margin-top: 2px; }
+
+  .leg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11.5px; font-weight: 600; color: #334155; margin-bottom: 12px; }
+  .leg span { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  .groups { display: flex; flex-direction: column; gap: 11px; }
+  .grp { display: grid; grid-template-columns: 88px 1fr; gap: 10px; align-items: center; }
+  .glbl { font-size: 11.5px; font-weight: 700; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .glbl small { display: block; font-size: 9.5px; font-weight: 500; color: var(--ink-muted); font-family: Inter, sans-serif; }
+  .stack { display: flex; flex-direction: column; gap: 3px; }
+  .brow { display: grid; grid-template-columns: 1fr 86px; gap: 8px; align-items: center; }
+
+  /* Left: 0..1.25x normalized QPS => 1.00x ref line at 80% */
+  .track {
+    position: relative;
+    height: 12px;
+    background: #f8fafc;
+    border-radius: 3px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(40% - 1px), var(--grid) calc(40% - 1px), var(--grid) 40%,
+      transparent 40%
+    );
+  }
+  .ref-line { position: absolute; left: 80%; top: 0; bottom: 0; width: 2px; background: #dc2626; opacity: 0.7; }
+  .fill { height: 100%; border-radius: 3px; }
+  .val { font-size: 11px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val.win { color: #0f766e; }
+  .val.bad { color: #dc2626; }
+
+  .axis { display: grid; grid-template-columns: 88px 1fr 86px; gap: 10px; margin-top: 6px; }
+  .ticks { position: relative; height: 15px; font-size: 10.5px; color: var(--ink-muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+  /* Right panel: ablation table cards */
+  .abl-list { display: flex; flex-direction: column; gap: 10px; }
+  .abl-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: #f8fafc;
+  }
+  .abl-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .abl-name { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+  .abl-tag { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 10px; }
+  .tag-pos { background: #ccfbf1; color: #0f766e; }
+  .tag-mix { background: #fef3c7; color: #92400e; }
+  .abl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 11.5px; color: #334155; }
+  .abl-grid b.pos { color: #0f766e; }
+  .abl-grid b.neg { color: #dc2626; }
+
+  .note {
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    font-size: 11.5px;
+    color: #1e3a8a;
+    line-height: 1.45;
+  }
+</style>
+
+<div class="two-col">
+  <!-- Left Panel: Normalized QPS (0..1.25x => width% = (ratio / 1.25) * 100) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(a) Normalized QPS vs Kernel <code>zswap_lz4 (pc=0)</code></div>
+        <div class="p-sub">Red line = 1.00× (<code>kernel_pc0</code>) · all runs inside strict 256 MiB cgroup</div>
+      </div>
+
+      <div class="leg">
+        <span><i class="dot" style="background: var(--c-k3)"></i>kernel pc=3</span>
+        <span><i class="dot" style="background: var(--c-cross)"></i>uffd cross+LZ4</span>
+        <span><i class="dot" style="background: var(--c-sig)"></i>uffd SIGBUS+LZ4</span>
+        <span><i class="dot" style="background: var(--c-zstd)"></i>uffd SIGBUS+Zstd</span>
+      </div>
+
+      <div class="groups">
+        <div class="grp">
+          <div class="glbl">W1 scan<small>pc0=268.5</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track"><div class="fill" style="width: 80.5%; background: var(--c-k3)"></div><i class="ref-line"></i></div><div class="val">1.01× (270)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 71.4%; background: var(--c-cross)"></div><i class="ref-line"></i></div><div class="val">0.89× (239)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 91.6%; background: var(--c-sig)"></div><i class="ref-line"></i></div><div class="val win">1.15× (308) ✓</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 67.4%; background: var(--c-zstd)"></div><i class="ref-line"></i></div><div class="val">0.84× (226)</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">W2 range<small>pc0=2,738</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track"><div class="fill" style="width: 69.5%; background: var(--c-k3)"></div><i class="ref-line"></i></div><div class="val">0.87× (2.38K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 58.8%; background: var(--c-cross)"></div><i class="ref-line"></i></div><div class="val">0.74× (2.01K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 66.5%; background: var(--c-sig)"></div><i class="ref-line"></i></div><div class="val">0.83× (2.28K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 55.0%; background: var(--c-zstd)"></div><i class="ref-line"></i></div><div class="val">0.69× (1.88K)</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">W3 OLTP<small>pc0=11.3K</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track"><div class="fill" style="width: 42.9%; background: var(--c-k3)"></div><i class="ref-line"></i></div><div class="val">0.54× (6.03K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 28.3%; background: var(--c-cross)"></div><i class="ref-line"></i></div><div class="val bad">0.35× (3.98K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 28.7%; background: var(--c-sig)"></div><i class="ref-line"></i></div><div class="val bad">0.36× (4.04K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 30.6%; background: var(--c-zstd)"></div><i class="ref-line"></i></div><div class="val">0.38× (4.30K)</div></div>
+          </div>
+        </div>
+
+        <div class="grp">
+          <div class="glbl">W4 Zipf<small>pc0=26.1K</small></div>
+          <div class="stack">
+            <div class="brow"><div class="track"><div class="fill" style="width: 68.1%; background: var(--c-k3)"></div><i class="ref-line"></i></div><div class="val">0.85× (22.2K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 53.4%; background: var(--c-cross)"></div><i class="ref-line"></i></div><div class="val">0.67× (17.4K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 67.0%; background: var(--c-sig)"></div><i class="ref-line"></i></div><div class="val">0.84× (21.9K)</div></div>
+            <div class="brow"><div class="track"><div class="fill" style="width: 69.7%; background: var(--c-zstd)"></div><i class="ref-line"></i></div><div class="val win">0.87× (22.8K) ★</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="axis">
+        <div></div>
+        <div class="ticks"><span style="left:1%">0×</span><span style="left:40%">0.50×</span><span style="left:80%; color:#dc2626; font-weight:700">1.00×</span><span style="left:99%">1.25×</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>Reality Check:</b> On real SQLite under strict 256 MiB cgroup, <code>uffd</code> only edges out kernel on <b>W1 scan (1.15×, P50 -58%)</b> and beats default <code>pc=3</code> on <b>W4 Zipf via Zstd 8.14× (★)</b>.
+    </div>
+  </div>
+
+  <!-- Right Panel: Ablation Impact Summary -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(b) Optimization Ablation (Independent QPS Impact)</div>
+        <div class="p-sub">Isolating each Direction A optimization on <code>uffd_cross_lz4</code></div>
+      </div>
+
+      <div class="abl-list">
+        <div class="abl-card">
+          <div class="abl-head">
+            <div class="abl-name">1. Async Watermark Batch Eviction</div>
+            <span class="abl-tag tag-pos">Always Positive</span>
+          </div>
+          <div class="abl-grid">
+            <div>W1 scan: <b class="pos">+22.8%</b> (195 → 239)</div>
+            <div>W2 range: <b class="pos">+39.0%</b> (1.45K → 2.01K)</div>
+            <div>W3 OLTP: <b class="pos">+33.9%</b> (2.97K → 3.98K)</div>
+            <div>W4 Zipf: <b class="pos">+30.5%</b> (13.4K → 17.4K)</div>
+          </div>
+        </div>
+
+        <div class="abl-card">
+          <div class="abl-head">
+            <div class="abl-name">2. WP_ASYNC Clean-Skip (Shadow Copy)</div>
+            <span class="abl-tag tag-mix">Workload-Dependent</span>
+          </div>
+          <div class="abl-grid">
+            <div>W1 read-only: <b class="pos">+29.2%</b> (93% skipped)</div>
+            <div>W4 read-only: <b class="pos">+4.1%</b> (37% skipped)</div>
+            <div>W2 range: <b class="neg">-3.8%</b> (93M shadow tax)</div>
+            <div>W3 20% write: <b class="neg">-28.0%</b> (5.52K → 3.98K)</div>
+          </div>
+        </div>
+
+        <div class="abl-card">
+          <div class="abl-head">
+            <div class="abl-name">3. Inline SIGBUS vs Cross-Thread COPY</div>
+            <span class="abl-tag tag-pos">Private Heap Only</span>
+          </div>
+          <div class="abl-grid">
+            <div>W1 scan: <b class="pos">+28.4%</b> (239 → 308)</div>
+            <div>W2 range: <b class="pos">+13.1%</b> (2.01K → 2.28K)</div>
+            <div>W3 OLTP: <b class="pos">+1.6%</b> (3.98K → 4.04K)</div>
+            <div>W4 Zipf: <b class="pos">+25.5%</b> (17.4K → 21.9K)</div>
+          </div>
+        </div>
+
+        <div class="abl-card">
+          <div class="abl-head">
+            <div class="abl-name">4. Zstd (8.14×) vs LZ4 (4.92×) on SIGBUS</div>
+            <span class="abl-tag tag-mix">Capacity vs CPU</span>
+          </div>
+          <div class="abl-grid">
+            <div>W4 Zipf: <b class="pos">+4.0%</b> (+40M res RAM)</div>
+            <div>W3 OLTP: <b class="pos">+6.4%</b> (+73M res RAM)</div>
+            <div>W2 range: <b class="neg">-17.4%</b> (decomp CPU)</div>
+            <div>W1 scan: <b class="neg">-26.4%</b> (decomp CPU)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">
+      <b>Root Bottleneck:</b> Userspace memory overhead (shadow copies + malloc fragmentation + headroom) cuts resident cache to <b>104–144 MiB</b> vs kernel <code>zswap</code>'s ~190 MiB inside the same 256 MiB cgroup.
+    </div>
+  </div>
+</div>
+</diagram>

@@ -1,0 +1,152 @@
+<!--
+Design:
+1. Point: Exp A6 (Same-trace, same 160 MiB total RAM budget, locked 2.3 GHz) across 3 spatial-locality regimes:
+   - seq_scan (100% util): uffd blocking_poll beats kernel at >=16KB (1.40x) and hits 2.38x at 64KB (busy_poll 2.61x).
+   - block_16k (16KB object locality): textbook inverted-U peak at 16KB (96.7% util) = 1.53x kernel pc=0 & 2.63x default pc=3,
+     then collapses at 64KB (44.6% util).
+   - rand_zipf (low spatial locality): kernel wins (512-601K vs uffd 4KB 332-439K), and larger chunks crash monotonically
+     down to 67K (11.9% util) due to read amplification.
+2. Form: 3-panel horizontal scientific comparison chart.
+-->
+<diagram width="1280" title="Exp A6: Same-Trace Same-Budget Kernel zswap_lz4 vs Userspace uffd (4KB–64KB)" subtitle="ub26-y7000 · 256 MiB WS / 160 MiB Total RAM Budget · governor=performance, no_turbo=1 @ 2.3 GHz · N=3 median · 0 errors">
+<style>
+  :root {
+    --c-k0: #dc2626;
+    --c-k3: #f97316;
+    --c-blk: #1f6feb;
+    --c-busy: #0d9488;
+    --grid: #e2e8f0;
+    --ink-muted: #64748b;
+  }
+
+  .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; align-items: stretch; }
+  .panel {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .p-head { border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 10px; }
+  .p-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+  .p-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+
+  .top-leg { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 12px; justify-content: center; }
+  .top-leg span { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  .rows { display: flex; flex-direction: column; gap: 8px; }
+  .row { display: grid; grid-template-columns: 72px 1fr 62px; gap: 8px; align-items: center; }
+  .lbl { font-size: 11px; font-weight: 700; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .lbl small { display: block; font-size: 9.5px; font-weight: 500; color: var(--ink-muted); font-family: Inter, sans-serif; }
+  .track {
+    position: relative;
+    height: 15px;
+    background: #f8fafc;
+    border-radius: 3px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(50% - 1px), var(--grid) calc(50% - 1px), var(--grid) 50%,
+      transparent 50%
+    );
+  }
+  .fill { height: 100%; border-radius: 3px; }
+  .val { font-size: 11px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val.win { color: #0f766e; }
+  .val.bad { color: #dc2626; }
+
+  .note {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 11px;
+    color: #334155;
+    line-height: 1.4;
+  }
+  .note b { color: #0f172a; }
+</style>
+
+<div class="top-leg">
+  <span><i class="dot" style="background: var(--c-k0)"></i>Kernel zswap_lz4 (page-cluster=0)</span>
+  <span><i class="dot" style="background: var(--c-k3)"></i>Kernel zswap_lz4 (page-cluster=3, default)</span>
+  <span><i class="dot" style="background: var(--c-blk)"></i>uffd blocking_poll (0 spin CPU)</span>
+  <span><i class="dot" style="background: var(--c-busy)"></i>uffd busy_poll_pinned (best-case)</span>
+</div>
+
+<div class="three-col">
+  <!-- Panel 1: seq_scan (scale 0..250K ops/s) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(a) <code>seq_scan</code> (100% Locality)</div>
+        <div class="p-sub">Ops/s (higher is better) · 100% chunk utilization</div>
+      </div>
+      <div class="rows">
+        <div class="row"><div class="lbl">kern pc=0<small>P99 365µs</small></div><div class="track"><div class="fill" style="width: 35.0%; background: var(--c-k0)"></div></div><div class="val">87.5K</div></div>
+        <div class="row"><div class="lbl">kern pc=3<small>P99 403µs</small></div><div class="track"><div class="fill" style="width: 34.7%; background: var(--c-k3)"></div></div><div class="val">86.9K</div></div>
+        <div class="row"><div class="lbl">uffd 4KB<small>util 100%</small></div><div class="track"><div class="fill" style="width: 19.3%; background: var(--c-blk)"></div></div><div class="val">48.2K</div></div>
+        <div class="row"><div class="lbl">uffd 8KB<small>util 100%</small></div><div class="track"><div class="fill" style="width: 31.8%; background: var(--c-blk)"></div></div><div class="val">79.4K</div></div>
+        <div class="row"><div class="lbl">uffd 16KB<small>util 100%</small></div><div class="track"><div class="fill" style="width: 48.8%; background: var(--c-blk)"></div></div><div class="val win">122.0K</div></div>
+        <div class="row"><div class="lbl">uffd 32KB<small>util 100%</small></div><div class="track"><div class="fill" style="width: 67.2%; background: var(--c-blk)"></div></div><div class="val win">167.9K</div></div>
+        <div class="row"><div class="lbl">uffd 64KB<small>blocking</small></div><div class="track"><div class="fill" style="width: 83.4%; background: var(--c-blk)"></div></div><div class="val win">208.5K</div></div>
+        <div class="row"><div class="lbl">uffd 64KB<small>busy_poll</small></div><div class="track"><div class="fill" style="width: 91.3%; background: var(--c-busy)"></div></div><div class="val win">228.2K</div></div>
+      </div>
+    </div>
+    <div class="note">
+      <b>2.38×–2.61× vs kernel:</b> Even <code>blocking_poll</code> beats kernel at ≥16KB and cuts P99 by <b>5×</b> (75 vs 365 µs).
+    </div>
+  </div>
+
+  <!-- Panel 2: block_16k (scale 0..320K ops/s) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(b) <code>block_16k</code> (16KB Object Locality)</div>
+        <div class="p-sub">Ops/s (higher is better) · inverted-U peak at 16KB</div>
+      </div>
+      <div class="rows">
+        <div class="row"><div class="lbl">kern pc=0<small>P99 234µs</small></div><div class="track"><div class="fill" style="width: 51.0%; background: var(--c-k0)"></div></div><div class="val">163.1K</div></div>
+        <div class="row"><div class="lbl">kern pc=3<small>P99 364µs</small></div><div class="track"><div class="fill" style="width: 29.6%; background: var(--c-k3)"></div></div><div class="val bad">94.6K</div></div>
+        <div class="row"><div class="lbl">uffd 4KB<small>util 98.3%</small></div><div class="track"><div class="fill" style="width: 30.9%; background: var(--c-blk)"></div></div><div class="val">98.8K</div></div>
+        <div class="row"><div class="lbl">uffd 8KB<small>util 97.3%</small></div><div class="track"><div class="fill" style="width: 51.7%; background: var(--c-blk)"></div></div><div class="val">165.3K</div></div>
+        <div class="row"><div class="lbl">uffd 16KB<small>util 96.7%</small></div><div class="track"><div class="fill" style="width: 77.8%; background: var(--c-blk)"></div></div><div class="val win">248.9K</div></div>
+        <div class="row"><div class="lbl">uffd 16KB<small>busy_poll</small></div><div class="track"><div class="fill" style="width: 94.4%; background: var(--c-busy)"></div></div><div class="val win">302.0K</div></div>
+        <div class="row"><div class="lbl">uffd 32KB<small>util 72.6%</small></div><div class="track"><div class="fill" style="width: 57.0%; background: var(--c-blk)"></div></div><div class="val">182.3K</div></div>
+        <div class="row"><div class="lbl">uffd 64KB<small>util 44.6%</small></div><div class="track"><div class="fill" style="width: 36.6%; background: var(--c-blk)"></div></div><div class="val bad">117.1K</div></div>
+      </div>
+    </div>
+    <div class="note">
+      <b>Exact alignment wins:</b> Matching 16KB hits <b>1.53×</b> kernel <code>pc=0</code> (<b>2.63×</b> default <code>pc=3</code>); 64KB over-fetches (44.6% util).
+    </div>
+  </div>
+
+  <!-- Panel 3: rand_zipf (scale 0..640K ops/s) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(c) <code>rand_zipf</code> (Low Spatial Locality)</div>
+        <div class="p-sub">Ops/s (higher is better) · Zipf α=0.99 random hotset</div>
+      </div>
+      <div class="rows">
+        <div class="row"><div class="lbl">kern pc=0<small>P99 5.6µs</small></div><div class="track"><div class="fill" style="width: 80.0%; background: var(--c-k0)"></div></div><div class="val win">512.1K</div></div>
+        <div class="row"><div class="lbl">kern pc=3<small>P99 5.5µs</small></div><div class="track"><div class="fill" style="width: 93.9%; background: var(--c-k3)"></div></div><div class="val win">601.1K</div></div>
+        <div class="row"><div class="lbl">uffd 4KB<small>busy_poll</small></div><div class="track"><div class="fill" style="width: 68.6%; background: var(--c-busy)"></div></div><div class="val">438.8K</div></div>
+        <div class="row"><div class="lbl">uffd 4KB<small>util 38.6%</small></div><div class="track"><div class="fill" style="width: 51.8%; background: var(--c-blk)"></div></div><div class="val">331.6K</div></div>
+        <div class="row"><div class="lbl">uffd 8KB<small>util 51.2%</small></div><div class="track"><div class="fill" style="width: 42.1%; background: var(--c-blk)"></div></div><div class="val">269.6K</div></div>
+        <div class="row"><div class="lbl">uffd 16KB<small>util 40.9%</small></div><div class="track"><div class="fill" style="width: 31.6%; background: var(--c-blk)"></div></div><div class="val">202.5K</div></div>
+        <div class="row"><div class="lbl">uffd 32KB<small>util 22.5%</small></div><div class="track"><div class="fill" style="width: 19.3%; background: var(--c-blk)"></div></div><div class="val bad">123.7K</div></div>
+        <div class="row"><div class="lbl">uffd 64KB<small>util 11.9%</small></div><div class="track"><div class="fill" style="width: 10.5%; background: var(--c-blk)"></div></div><div class="val bad">67.1K</div></div>
+      </div>
+    </div>
+    <div class="note">
+      <b>Kernel wins pure random:</b> <code>uffd 4KB</code> is 0.65–0.86× kernel <code>pc=0</code>; larger chunks collapse <b>-80%</b> (11.9% util, 2× faults).
+    </div>
+  </div>
+</div>
+</diagram>

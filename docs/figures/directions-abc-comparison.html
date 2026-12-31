@@ -1,0 +1,155 @@
+<!--
+Design:
+1. Point: Master 3-direction comparison at locked 2.3 GHz (ub26-y7000, Linux 7.0):
+   Left: Single-page fault-in + LZ4 P50 latency (kernel zswap 4.8 us vs Dir A uffd SIGBUS 6.8 / cross 8.6 vs Dir B mprotect 8.7 vs Dir C ublk 18.0 us).
+   Right: End-to-end seq_rw & rand_zipf throughput (kernel zswap vs Dir A uffd 4KB/64KB vs Dir C ublk pc=3), showing Dir C ublk beats kernel on seq_rw (102.6K vs 83.3K) and beats uffd blocking_poll on rand_zipf (360K vs 332K) with 100% system transparency.
+2. Form: Side-by-side 2-panel scientific master summary chart.
+-->
+<diagram width="1280" title="uzswap Architecture Verdict: Direction A (uffd) vs B (mprotect) vs C (ublk)" subtitle="ub26-y7000 · Linux 7.0.0-48-generic · Locked 2.3 GHz (performance, no_turbo=1) · 0 checksum errors">
+<style>
+  :root {
+    --c-k: #64748b;
+    --c-a: #1f6feb;
+    --c-b: #dc2626;
+    --c-c: #0d9488;
+    --grid: #e2e8f0;
+    --ink-muted: #64748b;
+  }
+
+  .two-col { display: grid; grid-template-columns: 1fr 1.15fr; gap: 20px; align-items: stretch; }
+  .panel {
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .p-head { border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 12px; }
+  .p-title { font-size: 14.5px; font-weight: 700; color: #0f172a; }
+  .p-sub { font-size: 11.5px; color: var(--ink-muted); margin-top: 2px; }
+
+  .rows { display: flex; flex-direction: column; gap: 11px; }
+  .row { display: grid; grid-template-columns: 146px 1fr 78px; gap: 10px; align-items: center; }
+  .lbl { font-size: 11.5px; font-weight: 700; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .lbl small { display: block; font-size: 9.5px; font-weight: 500; color: var(--ink-muted); font-family: Inter, sans-serif; }
+
+  .track {
+    position: relative;
+    height: 18px;
+    background: #f8fafc;
+    border-radius: 4px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(50% - 1px), var(--grid) calc(50% - 1px), var(--grid) 50%,
+      transparent 50%
+    );
+  }
+  .fill { height: 100%; border-radius: 4px; }
+  .val { font-size: 11.5px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val.win { color: #0f766e; }
+  .val.bad { color: #dc2626; }
+
+  .groups { display: flex; flex-direction: column; gap: 14px; }
+  .grp { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: center; }
+  .glbl { font-size: 12px; font-weight: 700; color: #1e293b; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .glbl small { display: block; font-size: 10px; font-weight: 500; color: var(--ink-muted); font-family: Inter, sans-serif; }
+  .stack { display: flex; flex-direction: column; gap: 5px; }
+  .brow { display: grid; grid-template-columns: 110px 1fr 78px; gap: 8px; align-items: center; }
+  .blbl { font-size: 11px; font-weight: 600; color: #334155; text-align: right; }
+  .btrack { height: 14px; background: #f8fafc; border-radius: 3px; overflow: hidden; }
+
+  .verdict-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 14px; }
+  .vc { padding: 9px 11px; border-radius: 8px; font-size: 11px; line-height: 1.4; border: 1px solid #e2e8f0; }
+  .vc-a { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+  .vc-b { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+  .vc-c { background: #f0fdfa; border-color: #99f6e4; color: #115e59; }
+</style>
+
+<div class="two-col">
+  <!-- Left Panel: Single-Page + LZ4 P50 (0..20 us) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(a) Single-Page Swap-In + LZ4 P50 Latency (µs @ 2.3 GHz)</div>
+        <div class="p-sub">Lower is better · includes LZ4 decompression &amp; page install</div>
+      </div>
+
+      <div class="rows">
+        <div class="row">
+          <div class="lbl">Kernel zswap_lz4<small>P99 = 395 µs</small></div>
+          <div class="track"><div class="fill" style="width: 24.0%; background: var(--c-k)"></div></div>
+          <div class="val win">4.80 µs</div>
+        </div>
+        <div class="row">
+          <div class="lbl">Dir A: uffd SIGBUS<small>private heap only</small></div>
+          <div class="track"><div class="fill" style="width: 34.0%; background: var(--c-a)"></div></div>
+          <div class="val">6.80 µs</div>
+        </div>
+        <div class="row">
+          <div class="lbl">Dir A: uffd COPY<small>cross-thread pinned</small></div>
+          <div class="track"><div class="fill" style="width: 43.0%; background: var(--c-a)"></div></div>
+          <div class="val">8.60 µs</div>
+        </div>
+        <div class="row">
+          <div class="lbl">Dir B: mprotect<small>52K VMA wall</small></div>
+          <div class="track"><div class="fill" style="width: 43.5%; background: var(--c-b)"></div></div>
+          <div class="val bad">8.70 µs</div>
+        </div>
+        <div class="row">
+          <div class="lbl">Dir C: ublk_lz4<small>100% transparent, P99 31µs</small></div>
+          <div class="track"><div class="fill" style="width: 90.0%; background: var(--c-c)"></div></div>
+          <div class="val">18.00 µs</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="verdict-grid">
+      <div class="vc vc-a"><b>Dir A (uffd):</b> Best for 16–64KB read/private caches; not general swap.</div>
+      <div class="vc vc-b"><b>Dir B (mprotect):</b> Rejected — dominated by A &amp; hits VMA wall.</div>
+      <div class="vc vc-c"><b>Dir C (ublk):</b> Best general transparent swap (MGLRU + batch IO).</div>
+    </div>
+  </div>
+
+  <!-- Right Panel: End-to-End Throughput (seq_rw & rand_zipf, 256M WS / 160M Cgroup) -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(b) End-to-End Throughput (256 MiB WS / 160 MiB Cgroup)</div>
+        <div class="p-sub">Ops/s (higher is better @ 2.3 GHz) · Direction C uses native kernel <code>page-cluster=3</code></div>
+      </div>
+
+      <div class="groups">
+        <!-- seq_rw / seq_scan scale: 0..240K -->
+        <div class="grp">
+          <div class="glbl">Sequential<small>seq_rw / scan</small></div>
+          <div class="stack">
+            <div class="brow"><div class="blbl">Kernel zswap pc=3</div><div class="btrack"><div class="fill" style="width: 34.7%; background: var(--c-k)"></div></div><div class="val">83.3K</div></div>
+            <div class="brow"><div class="blbl">Dir C ublk_lz4 pc=3</div><div class="btrack"><div class="fill" style="width: 42.7%; background: var(--c-c)"></div></div><div class="val win">102.6K (1.23×)</div></div>
+            <div class="brow"><div class="blbl">Dir C ublk_zstd pc=3</div><div class="btrack"><div class="fill" style="width: 36.3%; background: var(--c-c)"></div></div><div class="val win">87.2K (1.05×)</div></div>
+            <div class="brow"><div class="blbl">Dir A uffd 64KB blk</div><div class="btrack"><div class="fill" style="width: 86.9%; background: var(--c-a)"></div></div><div class="val win">208.5K (2.38×)</div></div>
+          </div>
+        </div>
+
+        <!-- rand_zipf scale: 0..560K -->
+        <div class="grp">
+          <div class="glbl">Random Zipf<small>α=0.99 hotset</small></div>
+          <div class="stack">
+            <div class="brow"><div class="blbl">Kernel zswap pc=3</div><div class="btrack"><div class="fill" style="width: 92.6%; background: var(--c-k)"></div></div><div class="val win">518.8K</div></div>
+            <div class="brow"><div class="blbl">Kernel zswap pc=0</div><div class="btrack"><div class="fill" style="width: 83.0%; background: var(--c-k)"></div></div><div class="val">464.8K</div></div>
+            <div class="brow"><div class="blbl">Dir C ublk_lz4 pc=3</div><div class="btrack"><div class="fill" style="width: 64.3%; background: var(--c-c)"></div></div><div class="val win">360.2K (0.69×)</div></div>
+            <div class="brow"><div class="blbl">Dir A uffd 4KB blk</div><div class="btrack"><div class="fill" style="width: 59.2%; background: var(--c-a)"></div></div><div class="val">331.6K (0.65×)</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vc vc-c" style="margin-top: 12px;">
+      <b>Key Takeaway for Direction C (<code>ublk</code>):</b> 100% transparent to all apps &amp; syscalls, reuses kernel MGLRU, cuts swap-in P99 by <b>12×</b> (31 vs 395 µs), and with <code>page-cluster=3</code> beats kernel <code>zswap_lz4</code> on sequential swap while outperforming cross-thread <code>uffd</code> on random Zipf!
+    </div>
+  </div>
+</div>
+</diagram>

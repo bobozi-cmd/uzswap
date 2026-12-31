@@ -1,0 +1,20 @@
+\section{实现}
+\label{sec:implementation}
+
+本文全部原型、基准测试工具与 \texttt{LD\_PRELOAD} 分层库均采用严格 C++17 标准（GCC 13.3.0，\texttt{-std=c++17 -O3 -Wall -Wextra -Wpedantic}）实现，包含用户态 \texttt{ublk} 压缩块设备驱动 \texttt{uzswap\_ublk\_drv}（约 1,050 行）、\texttt{LD\_PRELOAD} 分层库 \texttt{libuzswap\_kv\_tier.so}（约 110 行）、通用与 LLM 合成基准套件以及 7 项自动化单元测试（验证数据压缩率边界、Feistel 双射 Zipf 生成器、两段启动闸门与汇总脚本校验逻辑）。下面重点说明影响 Linux 7.0 兼容性、正确性与实验可复现性的实现细节。
+
+\paragraph{Linux 7.0 \texttt{ublk} ioctl-encode ABI 与多队列映射。}
+在实验宿主机运行的 Ubuntu 26.04（\texttt{Linux 7.0.0-48-generic}）内核中，\texttt{CONFIG\_BLKDEV\_UBLK\_LEGACY\_OPCODES} 未启用，旧版操作码会直接返回 \texttt{-EINVAL}。驱动在控制通道与数据通道均采用新版 ioctl 编码操作码（\texttt{UBLK\_U\_CMD\_*} 与 \texttt{UBLK\_U\_IO\_*}），并在设备创建参数中显式设置 \texttt{UBLK\_F\_CMD\_IOCTL\_ENCODE | UBLK\_F\_URING\_CMD\_COMP\_IN\_TASK}。多队列模式下，字符设备 \texttt{/dev/ublkc<id>} 上第 $q$ 条队列的 \texttt{ublksrv\_io\_desc} 共享命令环必须映射至偏移量
+\begin{equation*}
+\mathrm{offset}_q = \mathrm{Base} + q \cdot D_{\max} \cdot \mathrm{sizeof}(\texttt{ublksrv\_io\_desc}),
+\end{equation*}
+其中 $\mathrm{Base}$ 为 \texttt{UBLKSRV\_CMD\_BUF\_OFFSET}、$D_{\max}$ 为 \texttt{UBLK\_MAX\_QUEUE\_DEPTH}，否则跨队列命令描述符将发生错位。每个硬件队列深度设为 128，单次 I/O 最大传输 512\,KiB，足以承接内核 \texttt{vm.page-cluster=3/5}（32--128\,KiB）批量换页请求。
+
+\paragraph{IEEE-754 FP16 / BF16 纯 C++17 便携编解码。}
+为避免引入平台特定内联汇编依赖，驱动通过标准 \texttt{std::memcpy} 位搬运实现 IEEE-754 binary16（FP16）与 BFloat16（BF16）同 FP32 之间的无未定义行为转换，正确处理规格化数、次规格化数、正负零并将溢出钳位至最大有限值（\texttt{0x7BFF}）。\texttt{Q8\_0} 与 \texttt{Q4\_0} 的分组循环保持定长 32 元素无分支结构，使 GCC \texttt{-O3} 能够在支持 AVX2/FMA 的处理器上自动展开并向量化。
+
+\paragraph{\texttt{LD\_PRELOAD} 安全拦截与重入保护。}
+\texttt{libuzswap\_kv\_tier.so} 通过 \texttt{dlsym(RTLD\_NEXT, "posix\_memalign")} 与 \texttt{dlsym(RTLD\_NEXT, "free")} 获取 glibc 原始符号，并设置原子重入守卫 \texttt{g\_in\_hook} 防止钩子内部调用系统库时发生递归死锁。为支持受控的多轮冷会话换出评测，拦截库在首次建立 \texttt{/dev/ublkbX} 映射时注册异步信号安全的 \texttt{SIGUSR1} 处理函数，收到信号后依次对已记录的 KV-Cache 映射区间调用 \texttt{msync(MS\_SYNC)}、\texttt{madvise(MADV\_DONTNEED)} 与 \texttt{posix\_fadvise(POSIX\_FADV\_DONTNEED)}，确保仅将 KV-Cache 写回专用 \texttt{ublk} 设备并从页缓存中驱逐，而对只读 \texttt{mmap} 模型权重与进程堆栈零干扰。
+
+\paragraph{受控实验可复现性机制。}
+所有基准脚本在启动前锁定 CPU 频率（\texttt{performance} 调频器 + \texttt{no\_turbo=1}），结束后通过 \texttt{trap} 自动恢复系统换页配置与调频状态；测试进程通过独立的 \texttt{systemd-run --scope} 或 Docker cgroup v2 单元施加严格 \texttt{MemoryMax} 约束，记录完整配置指纹并在退出前等待 \texttt{/dev/ublkb*} 与 \texttt{/dev/ublkc*} 彻底销毁，保证不同轮次与不同后端之间无状态污染。

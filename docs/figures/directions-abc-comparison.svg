@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="graphally" data-source="directions-abc-comparison.html" viewBox="0 0 1328 463" width="1328" height="463" role="img" aria-label="uzswap Architecture Verdict: Direction A (uffd) vs B (mprotect) vs C (ublk). ub26-y7000 · Linux 7.0.0-48-generic · Locked 2.3 GHz (performance, no_turbo=1) · 0 checksum errors">
+<style>/* Copyright (c) 2026 Kamil Wilczyński (kwilcz). Licensed under the Apache License, Version 2.0: see LICENSE. */
+/* graphally tokens and text classes. The compiled SVG references these; standalone
+   files embed them. The light theme is a document's: white ground, near-black text, for figures
+   placed in Word, PDF or print; the dark theme is for pages that switch. The dark ground is
+   GitHub's dimmed page (#212830); its default page, #0d1117, is darker still. The dark surfaces,
+   lighter than both, read as raised, as the light ones do on white. A figure with
+   background="none" sits on any of these pages: what it paints in --bg is cut through to the page
+   (cut-through.js). A brand theme redefines the tokens and nothing else: in a figure,
+   :root { --woad: …; } (own-tokens.js). */
+:root, svg.graphally {
+  --ink: #111111; --muted: #5b6270; --line: #868e9a; --rule: #cfd3d9; --wire: #4b5563; --woad: #1f63b6; --rust: #c4391d;
+  --teal: #12807a; --green: #2f8f4e; --purple: #6b4fc4; --amber: #b7791f;
+  --wash: #f3f4f6; --card: #ffffff; --bg: #ffffff; --icon-soft: #dbe6f6; --vnet: #e8f1fc; --note: #fff8e6;
+  --lane-a: #e7effb; --lane-b: #e5f4ec; --lane-c: #efe9fa; --lane-d: #fbeee2;
+}
+:root[data-theme="dark"], svg.graphally[data-theme="dark"] {
+  --ink: #e3e8f3; --muted: #a3adc4; --line: #727f9a; --rule: #454d5f; --wire: #aab3c6; --woad: #7faff3; --rust: #ff8e71;
+  --teal: #4fc1b8; --green: #6fcf8f; --purple: #b69eff; --amber: #f0b44c;
+  --wash: #30374b; --card: #282f3f; --bg: #212830; --icon-soft: #405171; --vnet: #2c3a51; --note: #443e2b;
+  --lane-a: #30405c; --lane-b: #2f4640; --lane-c: #3b3454; --lane-d: #4d3d2f;
+}
+.g-title { font: 600 15px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-subtitle { font: 400 12.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-label { font: 500 13px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-tile { font: 500 12.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-sub, .g-gsub, .g-edge, .g-key { font: 400 11.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-group { font: 600 12px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-msg { font: 400 12.5px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-num { font: 700 10px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+.g-frag { font: 700 11px Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+</style>
+<defs><linearGradient id="pg-grad0" gradientUnits="userSpaceOnUse" x1="199" y1="170.1" x2="503" y2="170.1"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip1"><rect x="199" y="161.1" width="304" height="18" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad2" gradientUnits="userSpaceOnUse" x1="199" y1="209.4" x2="503" y2="209.4"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip3"><rect x="199" y="200.4" width="304" height="18" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad4" gradientUnits="userSpaceOnUse" x1="199" y1="248.8" x2="503" y2="248.8"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip5"><rect x="199" y="239.8" width="304" height="18" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad6" gradientUnits="userSpaceOnUse" x1="199" y1="288.1" x2="503" y2="288.1"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip7"><rect x="199" y="279.1" width="304" height="18" rx="4"></rect></clipPath>
+<linearGradient id="pg-grad8" gradientUnits="userSpaceOnUse" x1="199" y1="327.4" x2="503" y2="327.4"><stop offset="0" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)"></stop><stop offset="NaN" stop-color="rgb(226, 232, 240)" stop-opacity="0"></stop></linearGradient>
+<clipPath id="pg-clip9"><rect x="199" y="318.4" width="304" height="18" rx="4"></rect></clipPath>
+<clipPath id="pg-clip10"><rect x="869" y="157.7" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip11"><rect x="869" y="178.2" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip12"><rect x="869" y="205.8" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip13"><rect x="869" y="233.4" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip14"><rect x="869" y="262.9" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip15"><rect x="869" y="283.5" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip16"><rect x="869" y="304" width="330" height="14" rx="3"></rect></clipPath>
+<clipPath id="pg-clip17"><rect x="869" y="324.5" width="330" height="14" rx="3"></rect></clipPath></defs>
+<rect class="g-bg" width="1328" height="463" style="fill: var(--bg)"></rect>
+<g>
+<text x="24" y="39" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 600; fill: var(--ink)">uzswap Architecture Verdict: Direction A (uffd) vs B (mprotect) vs C (ublk)</text>
+<text x="24" y="58" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 400; fill: var(--muted)">ub26-y7000 · Linux 7.0.0-48-generic · Locked 2.3 GHz (performance, no_turbo=1) · 0 checksum errors</text>
+<rect x="24.5" y="81.4" width="585" height="356.9" rx="9.5" style="fill: var(--card); stroke: rgb(203, 213, 225)" stroke-width="1"></rect>
+<line x1="43" y1="143.5" x2="591" y2="143.5" style="stroke: rgb(241, 245, 249)" stroke-width="1"></line>
+<text x="43" y="112.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 14.5px; font-weight: 700; fill: rgb(15, 23, 42)">(a) Single-Page Swap-In + LZ4 P50 Latency (µs @ 2.3 GHz)</text>
+<text x="43" y="131.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 400; fill: rgb(100, 116, 139)">Lower is better · includes LZ4 decompression &amp; page install</text>
+<text x="78.2" y="167" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 700; fill: rgb(30, 41, 59)">Kernel zswap_lz4</text>
+<text x="128.6" y="180.5" style="font-family: Inter, sans-serif; font-size: 9.5px; font-weight: 500; fill: rgb(100, 116, 139)">P99 = 395 µs</text>
+<rect x="199" y="161.1" width="304" height="18" rx="4" style="fill: url(#pg-grad0)"></rect>
+<g clip-path="url(#pg-clip1)">
+<rect x="199" y="161.1" width="73" height="18" rx="4" style="fill: rgb(100, 116, 139)"></rect>
+</g>
+<text x="513" y="174.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 118, 110)">4.80 µs</text>
+<text x="64.4" y="206.3" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 700; fill: rgb(30, 41, 59)">Dir A: uffd SIGBUS</text>
+<text x="111.6" y="219.8" style="font-family: Inter, sans-serif; font-size: 9.5px; font-weight: 500; fill: rgb(100, 116, 139)">private heap only</text>
+<rect x="199" y="200.4" width="304" height="18" rx="4" style="fill: url(#pg-grad2)"></rect>
+<g clip-path="url(#pg-clip3)">
+<rect x="199" y="200.4" width="103.4" height="18" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="513" y="213.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 23, 42)">6.80 µs</text>
+<text x="78.2" y="245.6" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 700; fill: rgb(30, 41, 59)">Dir A: uffd COPY</text>
+<text x="96.6" y="259.1" style="font-family: Inter, sans-serif; font-size: 9.5px; font-weight: 500; fill: rgb(100, 116, 139)">cross-thread pinned</text>
+<rect x="199" y="239.8" width="304" height="18" rx="4" style="fill: url(#pg-grad4)"></rect>
+<g clip-path="url(#pg-clip5)">
+<rect x="199" y="239.8" width="130.7" height="18" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="513" y="253" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 23, 42)">8.60 µs</text>
+<text x="85.1" y="284.9" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 700; fill: rgb(30, 41, 59)">Dir B: mprotect</text>
+<text x="125.9" y="298.5" style="font-family: Inter, sans-serif; font-size: 9.5px; font-weight: 500; fill: rgb(100, 116, 139)">52K VMA wall</text>
+<rect x="199" y="279.1" width="304" height="18" rx="4" style="fill: url(#pg-grad6)"></rect>
+<g clip-path="url(#pg-clip7)">
+<rect x="199" y="279.1" width="132.3" height="18" rx="4" style="fill: rgb(220, 38, 38)"></rect>
+</g>
+<text x="513" y="292.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(220, 38, 38)">8.70 µs</text>
+<text x="85.1" y="324.3" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 700; fill: rgb(30, 41, 59)">Dir C: ublk_lz4</text>
+<text x="63" y="337.8" style="font-family: Inter, sans-serif; font-size: 9.5px; font-weight: 500; fill: rgb(100, 116, 139)">100% transparent, P99 31µs</text>
+<rect x="199" y="318.4" width="304" height="18" rx="4" style="fill: url(#pg-grad8)"></rect>
+<g clip-path="url(#pg-clip9)">
+<rect x="199" y="318.4" width="273.6" height="18" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="513" y="331.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 23, 42)">18.00 µs</text>
+<rect x="43.5" y="356.1" width="175" height="65.2" rx="7.5" style="fill: rgb(239, 246, 255); stroke: rgb(191, 219, 254)" stroke-width="1"></rect>
+<text x="55" y="377.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(30, 58, 138)">Dir A (uffd):</text>
+<text x="125.2" y="377.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(30, 58, 138)">Best for 16–</text>
+<text x="55" y="393" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(30, 58, 138)">64KB read/private caches;</text>
+<text x="55" y="408.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(30, 58, 138)">not general swap.</text>
+<rect x="229.5" y="356.1" width="175" height="65.2" rx="7.5" style="fill: rgb(254, 242, 242); stroke: rgb(254, 202, 202)" stroke-width="1"></rect>
+<text x="241" y="377.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(153, 27, 27)">Dir B (mprotect):</text>
+<text x="339" y="377.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(153, 27, 27)">Rejected</text>
+<text x="241" y="393" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(153, 27, 27)">— dominated by A &amp; hits</text>
+<text x="241" y="408.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(153, 27, 27)">VMA wall.</text>
+<rect x="415.5" y="356.1" width="175" height="65.2" rx="7.5" style="fill: rgb(240, 253, 250); stroke: rgb(153, 246, 228)" stroke-width="1"></rect>
+<text x="427" y="377.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(17, 94, 89)">Dir C (ublk):</text>
+<text x="498.2" y="377.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">Best general</text>
+<text x="427" y="393" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">transparent swap (MGLRU +</text>
+<text x="427" y="408.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">batch IO).</text>
+<rect x="630.5" y="81.4" width="673" height="356.9" rx="9.5" style="fill: var(--card); stroke: rgb(203, 213, 225)" stroke-width="1"></rect>
+<line x1="649" y1="144.5" x2="1285" y2="144.5" style="stroke: rgb(241, 245, 249)" stroke-width="1"></line>
+<text x="649" y="112.9" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 14.5px; font-weight: 700; fill: rgb(15, 23, 42)">(b) End-to-End Throughput (256 MiB WS / 160 MiB Cgroup)</text>
+<text x="649" y="131.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 400; fill: rgb(100, 116, 139)">Ops/s (higher is better @ 2.3 GHz) · Direction C uses native kernel</text>
+<text x="1012.5" y="131.4" style="font-family: monospace; font-size: 11.5px; font-weight: 400; fill: rgb(100, 116, 139)">page-cluster=3</text>
+<text x="668.8" y="199.7" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; fill: rgb(30, 41, 59)">Sequential</text>
+<text x="673.9" y="213.9" style="font-family: Inter, sans-serif; font-size: 10px; font-weight: 500; fill: rgb(100, 116, 139)">seq_rw / scan</text>
+<text x="757.4" y="168.3" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Kernel zswap pc=3</text>
+<rect x="869" y="157.7" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip10)">
+<rect x="869" y="157.7" width="114.5" height="14" rx="4" style="fill: rgb(100, 116, 139)"></rect>
+</g>
+<text x="1207" y="169" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 23, 42)">83.3K</text>
+<text x="752.8" y="188.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Dir C ublk_lz4 pc=3</text>
+<rect x="869" y="178.2" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip11)">
+<rect x="869" y="178.2" width="140.9" height="14" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="1207" y="189.5" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 118, 110)">102.6K (1.23×)</text>
+<text x="776.9" y="209" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Dir C ublk_zstd</text>
+<text x="833" y="223.8" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">pc=3</text>
+<rect x="869" y="205.8" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip12)">
+<rect x="869" y="205.8" width="119.8" height="14" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="1207" y="217.1" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 118, 110)">87.2K (1.05×)</text>
+<text x="755.8" y="244" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Dir A uffd 64KB blk</text>
+<rect x="869" y="233.4" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip13)">
+<rect x="869" y="233.4" width="286.7" height="14" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="1207" y="244.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 118, 110)">208.5K (2.38×)</text>
+<text x="661.5" y="297.9" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; fill: rgb(30, 41, 59)">Random Zipf</text>
+<text x="674.9" y="312.1" style="font-family: Inter, sans-serif; font-size: 10px; font-weight: 500; fill: rgb(100, 116, 139)">α=0.99 hotset</text>
+<text x="757.4" y="273.5" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Kernel zswap pc=3</text>
+<rect x="869" y="262.9" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip14)">
+<rect x="869" y="262.9" width="305.5" height="14" rx="4" style="fill: rgb(100, 116, 139)"></rect>
+</g>
+<text x="1207" y="274.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 118, 110)">518.8K</text>
+<text x="757.3" y="294" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Kernel zswap pc=0</text>
+<rect x="869" y="283.5" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip15)">
+<rect x="869" y="283.5" width="273.9" height="14" rx="4" style="fill: rgb(100, 116, 139)"></rect>
+</g>
+<text x="1207" y="294.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 23, 42)">464.8K</text>
+<text x="752.8" y="314.5" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Dir C ublk_lz4 pc=3</text>
+<rect x="869" y="304" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip16)">
+<rect x="869" y="304" width="212.2" height="14" rx="4" style="fill: rgb(13, 148, 136)"></rect>
+</g>
+<text x="1207" y="315.2" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 118, 110)">360.2K (0.69×)</text>
+<text x="763.2" y="335.1" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; fill: rgb(51, 65, 85)">Dir A uffd 4KB blk</text>
+<rect x="869" y="324.5" width="330" height="14" rx="3" style="fill: rgb(248, 250, 252)"></rect>
+<g clip-path="url(#pg-clip17)">
+<rect x="869" y="324.5" width="195.3" height="14" rx="4" style="fill: rgb(31, 111, 235)"></rect>
+</g>
+<text x="1207" y="335.7" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 700; fill: rgb(15, 23, 42)">331.6K (0.65×)</text>
+<rect x="649.5" y="353.1" width="635" height="68.2" rx="7.5" style="fill: rgb(240, 253, 250); stroke: rgb(153, 246, 228)" stroke-width="1"></rect>
+<text x="661" y="374.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(17, 94, 89)">Key Takeaway for Direction C (</text>
+<text x="830.8" y="374.6" style="font-family: monospace; font-size: 11px; font-weight: 700; fill: rgb(17, 94, 89)">ublk</text>
+<text x="857.3" y="374.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(17, 94, 89)">):</text>
+<text x="869.1" y="374.6" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">100% transparent to all apps &amp; syscalls, reuses kernel MGLRU, cuts swap-in</text>
+<text x="661" y="391" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">P99 by</text>
+<text x="701.2" y="391" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: rgb(17, 94, 89)">12×</text>
+<text x="724.6" y="391" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">(31 vs 395 µs), and with</text>
+<text x="854.2" y="391" style="font-family: monospace; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">page-cluster=3</text>
+<text x="950.1" y="391" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">beats kernel</text>
+<text x="1017.6" y="391" style="font-family: monospace; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">zswap_lz4</text>
+<text x="1080.4" y="391" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">on sequential swap while</text>
+<text x="661" y="407.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">outperforming cross-thread</text>
+<text x="810" y="407.4" style="font-family: monospace; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">uffd</text>
+<text x="839.7" y="407.4" style="font-family: Inter, &quot;Segoe UI&quot;, system-ui, -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 400; fill: rgb(17, 94, 89)">on random Zipf!</text>
+</g>
+</svg>

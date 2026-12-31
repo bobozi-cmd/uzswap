@@ -1,0 +1,29 @@
+\section{背景}
+\label{sec:background}
+
+本节介绍与本文问题分析直接相关的操作系统内存压缩机制、用户态换页原语以及大语言模型（Large Language Model, LLM）推理中的 KV-Cache 内存组织方式。
+
+\subsection{Linux 内核 \texttt{zswap} 与 MGLRU 换页路径}
+
+Linux 内核通过多代最近最少使用算法（Multi-Gen LRU, MGLRU）~\cite{linux_mglru} 维护活跃与非活跃匿名页链表。当进程或 cgroup v2 的内存使用量达到 \texttt{memory.max} 上限时，内核在直接回收（direct reclaim）或 \texttt{kswapd} 后台线程中选取冷匿名页，将其写入换页后端。
+
+启用 \texttt{zswap}~\cite{linux_zswap} 后，内核在将匿名页提交至磁盘交换分区之前，先在内核态尝试使用 LZ4、LZO 或 Zstd 对 4\,KiB 页面执行无损压缩，并将压缩后的字节流存入内核分配器（如 \texttt{zsmalloc}）管理的内存池中。当应用再次访问已被换出的虚拟地址时，硬件 MMU 触发缺页异常（major page fault），内核缺页处理函数在当前线程的内核上下文中直接查找 \texttt{zswap} 索引、解压目标 4\,KiB 页面、更新页表项（PTE）并恢复用户态执行。整个换入路径不涉及块设备队列提交或跨线程唤醒。如果某页经通用无损压缩后体积无法缩小，或 \texttt{zswap} 内存池达到 \texttt{max\_pool\_percent} 上限，内核会绕过压缩池并将原始 4\,KiB 页面直接写入底层磁盘交换设备。
+
+\subsection{Linux 三类用户态换页机制}
+
+在用户态实现压缩内存交换通常依赖 Linux 提供的三类机制，它们在透明性、缺页捕获方式与淘汰控制权上存在结构性差异。
+
+\paragraph{用户态缺页处理（\texttt{userfaultfd}）。}
+\texttt{userfaultfd}~\cite{linux_userfaultfd} 允许进程将一段匿名虚拟地址空间注册给文件描述符，并在发生缺页（\texttt{MODE\_MISSING}）或写保护异常（\texttt{MODE\_WP}）时将事件投递给独立的用户态处理线程。处理线程在用户态解压数据后，调用 \texttt{UFFDIO\_COPY} 或 \texttt{UFFDIO\_MOVE} 将页面映射回目标地址并唤醒阻塞线程；换出则由用户态管理线程压缩页面并调用 \texttt{madvise(MADV\_DONTNEED)} 释放物理页帧。此外，内核支持 \texttt{UFFD\_FEATURE\_SIGBUS} 特性，可将缺页以信号形式同步投递给触发线程自身，省去跨线程切换。
+
+\paragraph{页权限保护与信号捕获（\texttt{mprotect + SIGSEGV}）。}
+该路径通过 \texttt{mprotect(PROT\_NONE)} 撤销冷页的读写权限并配合 \texttt{madvise(MADV\_DONTNEED)} 释放物理页帧。应用后续访问该页时触发 \texttt{SIGSEGV} 信号，在信号处理函数中恢复权限并回填解压后的数据。该机制无需创建额外的缺页监控线程，但每次按页改变权限都会直接修改进程内核虚拟内存区域（VMA）链表。
+
+\paragraph{用户态块设备驱动（\texttt{ublk}）。}
+\texttt{ublk}~\cite{linux_ublk} 是 Linux 6.0 引入的用户态块设备框架。内核驱动 \texttt{ublk\_drv} 对上暴露标准块设备（如 \texttt{/dev/ublkb0}），对下通过 \texttt{io\_uring} 的 128 字节提交队列项（\texttt{IORING\_SETUP\_SQE128}）与用户态守护进程交换块读写请求。将 \texttt{/dev/ublkb0} 作为系统交换分区或文件映射后端时，进程无需感知换页过程，冷热页识别与页面回收完全复用内核 MGLRU 与页缓存机制，用户态守护进程只需在块设备粒度上实现压缩、存储与解压。
+
+\subsection{LLM 推理中的 KV-Cache 内存特征}
+
+在基于 Transformer 的自回归推理过程中，每一层注意力机制在生成新 token 时都需要读取历史所有 token 的键（Key）和值（Value）投影向量。为避免重复计算，推理引擎（如 \texttt{llama.cpp}~\cite{llamacpp} 与 vLLM~\cite{kwon2023vllm}）将历史 K/V 向量缓存在内存中，称为 KV-Cache。在 CPU 推理或离线长上下文服务中，\texttt{llama.cpp} 默认使用 IEEE-754 半精度浮点（FP16，2 字节/元素）存储 KV-Cache，并通过 \texttt{ggml\_aligned\_malloc}（在 Linux 上调用 \texttt{posix\_memalign}）分配连续匿名大块内存；在训练与部分推理框架中，则广泛使用 BFloat16（BF16，1 位符号、8 位指数、7 位尾数）存储激活与权重。
+
+对于多会话并发的长上下文服务，模型权重文件通常通过只读 \texttt{mmap} 映射并由多个请求共享，而每个并发会话槽位（slot）均独立持有各自的 KV-Cache。随着上下文长度与并发会话数增加，KV-Cache 迅速成为主要内存占用来源，且空闲会话的 KV-Cache 在等待下一轮用户输入期间长期处于冷态，天然需要向低成本层级换出并在会话恢复时按需换入。

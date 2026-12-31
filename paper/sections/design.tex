@@ -1,0 +1,56 @@
+\section{详细设计}
+\label{sec:design}
+
+本节围绕四个核心技术问题展开详细设计：如何从机制上杜绝有损量化的误判风险、如何设计低延迟的页内语义量化编码、如何在多线程 \texttt{ublk} 驱动中兼顾并发扩展与无死锁运行，以及如何保证非零压缩率计量的客观性。
+
+\subsection{基于专用块设备的零误判数据面隔离}
+
+\paragraph{问题与替代方案对比。}
+如第~\ref{sec:motivation} 节实证所示，在共享匿名交换分区上采用内容启发式分类（例如抽样检测 16\,bit 指数分布）无法保证 0\% 误判率，单个堆元数据页被误量化即会破坏 glibc 分配器链表。另一类替代方案是直接修改 \texttt{llama.cpp} 源码，在 \texttt{ggml\_backend\_buffer} 层面显式调用自定义内存池接口；但该方案与特定推理框架版本强耦合，难以平滑迁移到其他 C/C++ 推理引擎。
+
+\paragraph{设计选择与工作机制。}
+我们观察到，\texttt{llama.cpp} 在 Linux 平台上通过 \texttt{ggml\_aligned\_malloc} 调用 \texttt{posix\_memalign(memptr, 64, size)} 分配连续的 KV-Cache 缓冲区，其尺寸通常在数百 MiB 量级，远大于常规堆对象与控制结构。因此，本文采用 \texttt{LD\_PRELOAD} 动态符号拦截库 \texttt{libuzswap\_kv\_tier.so} 覆写 \texttt{posix\_memalign} 与 \texttt{free}：当且仅当环境变量 \texttt{UZSWAP\_KV\_DEV} 指向专用 \texttt{ublk} 块设备且请求尺寸满足 \texttt{size >= UZSWAP\_KV\_MIN\_MB}（默认 64\,MiB）时，库函数打开该块设备并按页对齐偏移执行 \texttt{mmap(NULL, aligned\_len, PROT\_READ|PROT\_WRITE, MAP\_SHARED, fd, off)}，同时在固定长度映射表中记录 \texttt{(ptr, aligned\_len)} 以便在 \texttt{free} 时安全调用 \texttt{munmap}；其余所有内存分配均直接透传至原始 glibc \texttt{posix\_memalign}。
+
+该设计在不改动推理引擎源码的前提下，将有损量化域严格限定在专用块设备 \texttt{/dev/ublkbX} 内，配合驱动的 \texttt{--trust-fp16} 选项彻底移除启发式分类器。其引入的额外开销仅为进程初始化时一次 \texttt{open}/\texttt{mmap} 调用与释放时对最多 32 项映射表的线性查找，热路径开销为零。
+
+\subsection{页内无分支对称分组量化（\texttt{Q8\_0} 与 \texttt{Q4\_0}）}
+
+\paragraph{设计考量。}
+传统无损压缩（如 Zstd）需要构建哈希链与熵编码表，对高熵浮点尾数耗费大量分支预测与 CPU 周期，却仅能获得 \texttt{1.07--1.26$\times$} 压缩比。相比之下，KV-Cache 张量页内的每个 4\,KiB 页面包含恰好 2,048 个 16\,bit 浮点元素（FP16 或 BF16），天然适合按固定分组执行无分支对称量化。
+
+\paragraph{量化编码格式。}
+我们将每个 4\,KiB 页面划分为 64 个连续分组，每组包含 32 个浮点元素 $x_0, \dots, x_{31}$。对每一组首先求取最大绝对值 $a = \max_{0 \le i < 32} |x_i|$，并按位宽计算缩放因子 $s$ 与量化整数 $q_i$：
+\begin{align}
+s &= \begin{cases}
+a / Q_{\max}, & a > 0 \\
+0, & a = 0
+\end{cases}, \nonumber \\
+q_i &= \mathrm{clip}\!\left(\mathrm{round}(x_i / s),\, -Q_{\max},\, Q_{\max}\right),
+\label{eq:quant}
+\end{align}
+其中 \texttt{Q8\_0} 取 $Q_{\max}=127$，每组存储 2 字节原生浮点缩放因子（FP16 或 BF16）与 32 字节 \texttt{int8\_t}，单页固定输出 $64 \times (2 + 32) = 2,176$ 字节（理论压缩比 \texttt{1.882$\times$}）；\texttt{Q4\_0} 取 $Q_{\max}=7$，将量化值偏移 $+8$ 映射至 $[1, 15]$ 并每两个 4\,bit 数值打包为 1 字节，每组存储 2 字节缩放因子与 16 字节打包整数，单页固定输出 $64 \times (2 + 16) = 1,152$ 字节（理论压缩比 \texttt{3.556$\times$}）。换入反量化时只需将缩放因子还原为 FP32 并与 $q_i$ 相乘再转回 FP16/BF16。
+
+此外，我们还实现了 \texttt{kv\_q4\_lz4} 模式以检验 4\,bit 打包后再叠加 LZ4 是否存在额外冗余。第~\ref{sec:evaluation} 节实测表明，高斯张量经 4\,bit 量化后的打包字节已接近均匀最大熵分布，叠加 LZ4 无法进一步缩小体积（\texttt{3.54$\times$} vs \texttt{3.55$\times$}），因此纯 \texttt{Q8\_0} / \texttt{Q4\_0} 无需额外熵编码阶段。
+
+\paragraph{精度边界分析。}
+\texttt{Q8\_0} 具有 255 个均匀量化级，即使组内存在较大离群值，其余正常元素的相对量化步长仍足够精细；而 \texttt{Q4\_0} 仅有 15 个量化级，当组内出现通道级离群值（真实 Transformer Key 投影的已知特性）时，缩放因子 $s = a/7$ 会被离群值拉大，导致同组内其余小幅值元素发生截断失真。我们在第~\ref{sec:evaluation} 节通过合成高斯基准与真实 \texttt{Qwen2.5-0.5B} 模型的对照实验定量刻画了这一边界。
+
+\subsection{多队列无锁压缩存储与死锁规避}
+
+\paragraph{锁外压缩与 64 分片槽位。}
+在 \texttt{uzswap\_ublk\_drv} 中，若以全局互斥锁保护内存池并在锁内执行压缩或量化，多线程并发换页会迅速在锁上串行化。我们将页表槽位按页号低 6 位切分为 \texttt{64} 个独立分片（\texttt{shards\_[p \& 63]}），所有零页检测、量化/反量化与 LZ4/Zstd 编解码均在每队列独占的 \texttt{ThreadScratch} 缓冲区中\textbf{于分片锁之外}完成，仅在拷贝紧凑字节流进出 \texttt{Slot::data} 时持锁数微秒。
+
+\paragraph{自换出死锁规避。}
+当 \texttt{ublk} 驱动自身作为系统换页后端或在高内存压力下运行时，若驱动进程的代码段、堆栈或压缩池页面本身被内核选中换出，内核会等待 \texttt{ublk} 守护进程完成写回，而守护进程又因缺页阻塞在内核中，形成循环死锁。为此，\texttt{uzswap\_ublk\_drv} 在启动硬件队列前调用 \texttt{mlockall(MCL\_CURRENT | MCL\_FUTURE)} 将自身地址空间与后续分配全部锁定在物理内存中，确保在全部实验中零死锁运行。
+
+\paragraph{硬件队列与自旋策略的核数权衡。}
+在 4 核 8 线程宿主机上，若为 4 个 \texttt{ublk} 队列线程开启微秒级忙等自旋（\texttt{--spin-us 50}）并绑定至 4 个物理核，守护进程空转会直接与 4 个应用推理线程争抢 CPU。实测表明，开启 50\,$\mu$s 自旋会使单页换入 P50 从 \texttt{18\,$\mu$s} 恶化至 \texttt{53\,$\mu$s}；关闭自旋（\texttt{--queues 4 --spin-us 0}）配合 \texttt{IORING\_SETUP\_COOP\_TASKRUN} 协同任务唤醒，则可在保持 4 队列并发吞吐的同时消除 CPU 抢占。
+
+\subsection{零页去重与非零页诚实计量}
+
+推理引擎预分配的 KV-Cache 缓冲区中，尚未填充上下文的槽位包含大量全零页。\texttt{uzswap\_ublk\_drv} 在写入路径中通过 64\,bit 字按位或快速识别全零页并标记为 \texttt{kZero}（物理占用 0 字节）。如果按总存储页数除以物理池字节数计算压缩比，全零页会人为抬高压缩比读数。为此，驱动同时维护原子计数器 \texttt{nonzero\_pages\_}，并在退出统计中显式输出剔除零页后的真实非零压缩比：
+\begin{equation}
+R_{\text{nonzero}} = \frac{N_{\text{nonzero}} \times 4096}{B_{\text{pool}}},
+\label{eq:nz_ratio}
+\end{equation}
+以确保所有面向 \texttt{llama.cpp} 的压缩比结论均严格反映真实已填充 FP16 KV-Cache 的物理压缩收益。

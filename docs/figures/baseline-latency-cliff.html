@@ -1,0 +1,265 @@
+<!--
+Design:
+1. Point: Separate isolated single-page fault-in latency (left, mincore-verified uzswap_fault_probe)
+   from end-to-end application page-access P99 latency (right, uzswap_bench), so uzswap targets are crystal clear:
+   - Left: Pure zswap fault-in P50 = 3.1-3.9 us, P90 = 3.5-4.5 us, P99 = 196-859 us (vs 0.2-0.5 us resident hit).
+   - Right: End-to-end App P99 latency across workloads (3.7-9.5 us on Zipfian vs 158-190 us on rand_uniform/seq_read).
+2. Form: Side-by-side 2-panel scientific log10-scale horizontal bar chart (0.1 us to 10,000 us).
+3. Numbers: Exact baseline-v2 (N=5 repeats, 0 errors) measurements from docs/baseline-report-v1.md.
+-->
+<diagram width="1280" title="Isolated Single-Page Fault-In Latency vs End-to-End App P99" subtitle="ub26-y7000 · Linux 7.0.0-48-generic · 512 MiB WS / 320 MiB cgroup v2 · high (~4.7× raw / ~3.57× pool) · N=5 median · Log10 scale (µs, lower is better)">
+<style>
+  :root {
+    --c-res: #2c3e50;
+    --c-lz4: #1f6feb;
+    --c-lzo: #0d9488;
+    --c-zstd: #d97706;
+    --grid-line: #e2e8f0;
+    --axis-ink: #64748b;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    align-items: stretch;
+  }
+
+  .panel {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .p-head { border-bottom: 1px solid #f1f5f9; padding-bottom: 10px; margin-bottom: 14px; }
+  .p-title { font-size: 15px; font-weight: 700; color: #0f172a; }
+  .p-sub { font-size: 12px; color: var(--axis-ink); margin-top: 2px; }
+
+  .mini-leg {
+    display: flex;
+    gap: 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #334155;
+    margin-bottom: 14px;
+  }
+  .mini-leg span { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  .group-list { display: flex; flex-direction: column; gap: 14px; }
+
+  .wk-group {
+    display: grid;
+    grid-template-columns: 102px 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+  .wk-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1e293b;
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .wk-name small {
+    display: block;
+    font-weight: 400;
+    color: var(--axis-ink);
+    font-family: Inter, sans-serif;
+  }
+
+  .bars-stack { display: flex; flex-direction: column; gap: 5px; }
+  .s-row {
+    display: grid;
+    grid-template-columns: 1fr 68px;
+    gap: 8px;
+    align-items: center;
+  }
+  /* 4.5 decades: 0.1 us (-1.0) to 3162 us (+3.5) => span = 4.5; gridlines at 1us (22.2%), 10us (44.4%), 100us (66.7%), 1ms (88.9%) */
+  .s-track {
+    height: 14px;
+    background: #f8fafc;
+    border-radius: 3px;
+    overflow: hidden;
+    background-image: linear-gradient(
+      to right,
+      transparent 0%,
+      transparent calc(22.2% - 1px), var(--grid-line) calc(22.2% - 1px), var(--grid-line) 22.2%,
+      transparent 22.2%,
+      transparent calc(44.4% - 1px), var(--grid-line) calc(44.4% - 1px), var(--grid-line) 44.4%,
+      transparent 44.4%,
+      transparent calc(66.7% - 1px), var(--grid-line) calc(66.7% - 1px), var(--grid-line) 66.7%,
+      transparent 66.7%,
+      transparent calc(88.9% - 1px), var(--grid-line) calc(88.9% - 1px), var(--grid-line) 88.9%,
+      transparent 88.9%
+    );
+  }
+  .s-fill { height: 100%; border-radius: 3px; }
+  .s-val { font-size: 11px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; }
+  .s-val.hi { color: #b45309; }
+
+  .lat-axis {
+    display: grid;
+    grid-template-columns: 102px 1fr 68px;
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .lat-ticks { position: relative; height: 16px; font-size: 11px; color: var(--axis-ink); }
+  .lat-ticks span { position: absolute; transform: translateX(-50%); }
+
+  .callout-blue {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    font-size: 12px;
+    color: #1e3a8a;
+    line-height: 1.45;
+  }
+  .callout-amber {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    font-size: 12px;
+    color: #78350f;
+    line-height: 1.45;
+  }
+</style>
+
+<!-- Width % = ((log10(us) + 1.0) / 4.5) * 100 -->
+<div class="two-col">
+  <!-- Left Panel: Controlled Single-Page Fault-In Probe -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(a) Isolated Single-Page Fault-In Latency (<code>uzswap_fault_probe</code>)</div>
+        <div class="p-sub"><code>mincore()</code>-verified · Res Valid 5/5 (<code>majflt=0</code>) · Fault <code>majflt=samples</code> · <code>pswpin=0</code></div>
+      </div>
+
+      <div class="mini-leg">
+        <span><i class="dot" style="background: var(--c-res)"></i>resident hit</span>
+        <span><i class="dot" style="background: var(--c-lz4)"></i>zswap_lz4</span>
+        <span><i class="dot" style="background: var(--c-lzo)"></i>zswap_lzo</span>
+        <span><i class="dot" style="background: var(--c-zstd)"></i>zswap_zstd</span>
+      </div>
+
+      <div class="group-list">
+        <div class="wk-group">
+          <div class="wk-name">P50<small>median fault</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 6.7%; background: var(--c-res)"></div></div><div class="s-val">0.20 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 33.1%; background: var(--c-lz4)"></div></div><div class="s-val">3.10 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 33.7%; background: var(--c-lzo)"></div></div><div class="s-val">3.30 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 35.1%; background: var(--c-zstd)"></div></div><div class="s-val">3.80 µs</div></div>
+          </div>
+        </div>
+
+        <div class="wk-group">
+          <div class="wk-name">P90<small>90th pct</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 34.3%; background: var(--c-lz4)"></div></div><div class="s-val">3.50 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 34.6%; background: var(--c-lzo)"></div></div><div class="s-val">3.60 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 36.7%; background: var(--c-zstd)"></div></div><div class="s-val">4.50 µs</div></div>
+          </div>
+        </div>
+
+        <div class="wk-group">
+          <div class="wk-name">P99<small>tail spike</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 13.4%; background: var(--c-res)"></div></div><div class="s-val">0.40 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 73.5%; background: var(--c-lz4)"></div></div><div class="s-val hi">203 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 73.3%; background: var(--c-lzo)"></div></div><div class="s-val hi">198 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 86.6%; background: var(--c-zstd)"></div></div><div class="s-val hi">785 µs</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lat-axis">
+        <div></div>
+        <div class="lat-ticks"><span style="left:2%">0.1µs</span><span style="left:22.2%">1µs</span><span style="left:44.4%">10µs</span><span style="left:66.7%">100µs</span><span style="left:88.9%">1ms</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="callout-blue">
+      <b>Exact Single-Page Benchmark Target:</b> Kernel <code>zswap</code> single-page fault-in sits at <b>3.1–3.9 µs (P50)</b> and <b>3.5–4.5 µs (P90)</b>, with a <b>~200 µs</b> P99 tail (859 µs on Zstd) — directly comparable against future <code>uffd</code> / <code>mprotect</code> / <code>ublk</code> probes.
+    </div>
+  </div>
+
+  <!-- Right Panel: End-to-End Application Page-Access P99 -->
+  <div class="panel">
+    <div>
+      <div class="p-head">
+        <div class="p-title">(b) End-to-End Application Op P99 Latency (<code>uzswap_bench</code>)</div>
+        <div class="p-sub">Includes resident hits, lock wait, checksum, writes &amp; faults</div>
+      </div>
+
+      <div class="mini-leg">
+        <span><i class="dot" style="background: var(--c-res)"></i>native_ram</span>
+        <span><i class="dot" style="background: var(--c-lz4)"></i>zswap_lz4</span>
+        <span><i class="dot" style="background: var(--c-lzo)"></i>zswap_lzo</span>
+        <span><i class="dot" style="background: var(--c-zstd)"></i>zswap_zstd</span>
+      </div>
+
+      <div class="group-list">
+        <div class="wk-group">
+          <div class="wk-name">rand_zipf<small>1T, ~10% flt</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 13.4%; background: var(--c-res)"></div></div><div class="s-val">0.40 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 34.8%; background: var(--c-lz4)"></div></div><div class="s-val">3.70 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 35.4%; background: var(--c-lzo)"></div></div><div class="s-val">3.90 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 37.0%; background: var(--c-zstd)"></div></div><div class="s-val">4.60 µs</div></div>
+          </div>
+        </div>
+
+        <div class="wk-group">
+          <div class="wk-name">mt_zipf<small>8T, ~10% flt</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 24.0%; background: var(--c-res)"></div></div><div class="s-val">1.20 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 43.5%; background: var(--c-lz4)"></div></div><div class="s-val">9.10 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 44.1%; background: var(--c-lzo)"></div></div><div class="s-val">9.60 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 43.6%; background: var(--c-zstd)"></div></div><div class="s-val">9.20 µs</div></div>
+          </div>
+        </div>
+
+        <div class="wk-group">
+          <div class="wk-name">rand_uniform<small>1T, ~48% flt</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 15.5%; background: var(--c-res)"></div></div><div class="s-val">0.50 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 71.4%; background: var(--c-lz4)"></div></div><div class="s-val hi">163 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 71.0%; background: var(--c-lzo)"></div></div><div class="s-val hi">157 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 83.7%; background: var(--c-zstd)"></div></div><div class="s-val hi">585 µs</div></div>
+          </div>
+        </div>
+
+        <div class="wk-group">
+          <div class="wk-name">seq_read<small>1T, 2 passes</small></div>
+          <div class="bars-stack">
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 15.5%; background: var(--c-res)"></div></div><div class="s-val">0.50 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 72.8%; background: var(--c-lz4)"></div></div><div class="s-val hi">189 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 72.8%; background: var(--c-lzo)"></div></div><div class="s-val hi">189 µs</div></div>
+            <div class="s-row"><div class="s-track"><div class="s-fill" style="width: 88.4%; background: var(--c-zstd)"></div></div><div class="s-val hi">952 µs</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lat-axis">
+        <div></div>
+        <div class="lat-ticks"><span style="left:2%">0.1µs</span><span style="left:22.2%">1µs</span><span style="left:44.4%">10µs</span><span style="left:66.7%">100µs</span><span style="left:88.9%">1ms</span></div>
+        <div></div>
+      </div>
+    </div>
+
+    <div class="callout-amber">
+      <b>Tail-Latency Observation (Hypothesis to Profile):</b> Both <code>rand_uniform</code> and <code>seq_read</code> hit ~160–190 µs App P99 on LZ4/LZO (589–903 µs on Zstd) — closely matching the ~200 µs single-page fault P99 spike in (a). Next step: verify root cause via <code>perf</code>/tracepoints.
+    </div>
+  </div>
+</div>
+</diagram>

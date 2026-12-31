@@ -1,0 +1,21 @@
+\section{引言}
+\label{sec:introduction}
+
+在容器化部署与本地大语言模型（LLM）推理场景中，物理内存容量常常成为限制并发度与上下文长度的首要约束。Linux 内核提供的 \texttt{zswap}~\cite{linux_zswap} 在将冷匿名页写回磁盘之前，先在内核态使用 LZ4、LZO 或 Zstd 将 4\,KiB 页面压缩并缓存在内存池中。由于压缩与解压直接在缺页中断上下文中内联完成，\texttt{zswap} 避免了块设备队列提交与线程上下文切换，成为通用内存压缩交换的性能基线。
+
+近年来，随着 \texttt{userfaultfd}~\cite{linux_userfaultfd} 与基于 \texttt{io\_uring} 的用户态块设备框架 \texttt{ublk}~\cite{linux_ublk} 进入 Linux 主线，将压缩交换机制移至用户态（例如支持自定义算法、应用语义感知或灵活多级分层）受到广泛关注。然而，脱离具体工作负载空谈用户态换页往往会得出失真的结论：在通用 4\,KiB 无损换页路径上，内核 \texttt{zswap} 具备天然的特权级与延迟优势，用户态机制引入的跨特权级往返、信号处理或页表维护开销是否能够被摊薄，以及用户态压缩交换真正不可替代的应用场景究竟在哪里，仍缺乏基于同一物理硬件、同一定频口径与真实应用的系统性实证研究。
+
+为回答上述问题，本文首先在 Linux 7.0 物理机（锁定 2.3\,GHz 定频）上对 \texttt{userfaultfd}、\texttt{mprotect + SIGSEGV} 与 \texttt{ublk} 三类用户态机制进行了系统的开销拆解与端到端对照。实测给出了一个明确的负向基线结论：在通用无损压缩换页场景下，三类用户态机制均无法全面超越内核 \texttt{zswap}。\texttt{mprotect + SIGSEGV} 因独占 \texttt{mmap\_write\_lock} 争用与 VMA 分裂死墙（25K 离散页膨胀至 52,100 个 VMA）在所有维度上被 \texttt{userfaultfd} 支配；\texttt{userfaultfd} 仅在应用语义对齐的大块读场景（16--64\,KiB）通过联合压缩反超内核 \texttt{1.53--2.38$\times$}，但在纯随机 Zipf 负载下块放大反而导致有效页利用率跌至 \texttt{11.9\%}、吞吐暴跌 80\%，且其低延迟 \texttt{SIGBUS} 模式会导致内核态访问换出页直接返回 \texttt{-EFAULT}；\texttt{ublk} 虽然具备完整的全系统透明性并复用内核 MGLRU，但单页往返延迟达 \texttt{18.0\,$\mu$s}（内核 \texttt{4.80\,$\mu$s} 的 \texttt{3.6$\times$}），即便启用 4 队列、64 分片无锁存储与批量换页（\texttt{page-cluster=3/5}），顺序无损吞吐上限也仅为内核的 \texttt{1.16--1.23$\times$}（主要收益在于将 P99 尾延迟降低 \texttt{2--12$\times$}）。
+
+然而，当工作负载转向 LLM 推理中的浮点张量（BF16 权重与 IEEE-754 FP16 KV-Cache）时，情况发生根本逆转。神经网络浮点激活值的尾数位（BF16 为 7\,bit，FP16 为 10\,bit）具有极高的信息熵，导致通用无损压缩彻底失效：实测原生 LZ4 对真实高斯 BF16 与真实 \texttt{Qwen2.5-0.5B} FP16 KV-Cache 的压缩比均为 \texttt{1.00$\times$}，即便引入 2 字节平面分离与 Zstd-1，香农熵壁垒仍将无损压缩比锁死在 \texttt{1.26$\times$}（BF16）与 \texttt{1.07$\times$}（真实 FP16）。由于无法压缩，内核 \texttt{zswap} 拒绝入池并将大量冷页溢出至底层机械盘，致使真实 \texttt{llama.cpp} 4 会话多轮问答总耗时从纯 RAM 的 \texttt{18.34\,s} 恶化至 \texttt{58.54\,s}（平均首字延迟从 \texttt{368\,ms} 飙升至 \texttt{2,321\,ms}）。与此同时，我们的故障实验也证明，不能简单地在共享全局匿名交换分区上依赖内容启发式对张量页做有损量化——在真实 \texttt{llama-server} 运行中，仅 \texttt{0.0007\%} 的误判率即误量化了一个 glibc 堆管理页，直接引发 \texttt{largebin} 链表损坏崩溃。
+
+基于上述三项实证观察，本文提出了面向 LLM 推理的专用 \texttt{ublk} 语义量化分层机制。核心思想是将“零源码修改的块设备透明分层”与“数据面/控制面物理隔离”相结合：通过 90 行 \texttt{LD\_PRELOAD} 拦截库 \texttt{libuzswap\_kv\_tier.so} 仅捕获 \texttt{llama.cpp} 的大块对齐 KV-Cache 分配（\texttt{posix\_memalign} $\ge 64$\,MiB）并映射为专用块设备 \texttt{/dev/ublkbX} 的 \texttt{MAP\_SHARED} 区域，使进程栈、glibc 堆、词表与只读模型权重 100\% 保留在无损系统 RAM 中，从架构上保证 0\% 控制面误判风险；在用户态 4 队列 64 分片无锁驱动 \texttt{uzswap\_ublk\_drv} 中，以 \texttt{--trust-fp16} 模式对非零 KV-Cache 页执行无分支每 32 元素对称分组量化（\texttt{Q8\_0} \texttt{1.88$\times$} / \texttt{Q4\_0} \texttt{3.56$\times$}），突破浮点无损香农熵上限并规避磁盘换页雪崩。
+
+在物理机 \texttt{ub26-y7000} 上的真实 \texttt{llama.cpp}（\texttt{Qwen2.5-0.5B-Instruct}，4 并发槽位 $\times$ 约 2,504 token，3 轮冷会话驱逐共 12 轮 / 381 真实 token）验证表明，\texttt{ublk\_kv\_f16\_q8} 将真实非零 KV-Cache 物理池占用从 \texttt{119.9\,MiB} 压至 \texttt{64.0\,MiB}（\texttt{1.88$\times$}，节省 46.6\% 物理内存），12 轮总耗时 \texttt{21.83\,s}（较内核 \texttt{zswap}+HDD 提速 \texttt{2.68$\times$}，平均 TTFT 提速 \texttt{4.64$\times$}，冷会话换出提速 \texttt{100$\times$}），同时保持 \textbf{8/8} 长上下文事实召回与零困惑度退化（PPL \texttt{1.184} vs \texttt{1.197}）。实验亦如实刻画了朴素对称 \texttt{Q4\_0}（\texttt{3.56$\times$}）在 0.5B 小模型上因 Key 通道离群值截断引发的精度退化（PPL \texttt{+22.67\%}，事实召回 \texttt{3/8}），为不同模型规模的量化策略选择提供了实证依据。
+
+本文的主要研究贡献归纳如下：
+\begin{enumerate}
+\item \textbf{三类用户态换页机制的同机定频边界剖析：} 在 Linux 7.0 上系统量化了 \texttt{userfaultfd}、\texttt{mprotect + SIGSEGV} 与 \texttt{ublk} 相对内核 \texttt{zswap} 的机制开销、VMA 分裂墙、块利用率与 SQLite 真实数据库表现，明确了通用无损用户态换页的物理限制。
+\item \textbf{LLM 浮点无损压缩壁垒与共享 swap 启发式误判的实证揭示：} 在合成 BF16 与真实 \texttt{llama.cpp} FP16 KV-Cache 上测得无损压缩的 \texttt{1.07--1.26$\times$} 香农熵硬上限，并复现了共享匿名 swap 上极低启发式误判率导致栈金丝雀与 glibc \texttt{largebin} 崩溃的真实故障。
+\item \textbf{零源码修改的专用 \texttt{ublk} 语义量化分层实现与真实引擎验证：} 设计并实现了 \texttt{uzswap\_ublk\_drv} 与 \texttt{libuzswap\_kv\_tier.so}，在未修改 \texttt{llama.cpp} 源码的前提下完成端到端多会话验证，证实了 \texttt{Q8\_0} 在容量、延迟与真实生成质量上的实用平衡，并界定了 \texttt{Q4\_0} 在小模型上的离群值精度边界。
+\end{enumerate}
